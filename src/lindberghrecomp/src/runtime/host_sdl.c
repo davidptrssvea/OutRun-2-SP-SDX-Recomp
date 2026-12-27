@@ -463,6 +463,8 @@ unsigned or2_axis(unsigned ch){
  if(ch>=8)return 0;
  int seat=ch/4;ch%=4;
  if(ch==3)return 32768;
+ /* The start-up centres the wheels itself. Nothing turns them here. */
+ if(!ch&&or2_board_starting())return 32768;
  int active=driver_id();
  int dual=!split_id&&g_pad[0]&&g_pad[1]&&!current.shared;
  if(!dual && seat!=active)return ch?0:32768;
@@ -2784,7 +2786,7 @@ static int hotd4_pause_loop(int w, int h)
                 else{
                   if(current.refresh){checkOutput();flowInit();}
                   glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,31,or2_bloom,0,0,0);
-                  page=((page==VIDEO||page==ARCADE)&&pending())?RELOAD:HOME;row=0;
+                  page=((page==VIDEO||page==ARCADE)&&pending())||(page==FEEDBACK&&!split_id&&wheelPending())?RELOAD:HOME;row=0;
                 }
             }else if(select && row==or_count()-2){
                 if(page==DETAIL)memset(draft.detail,0,sizeof draft.detail);
@@ -2793,7 +2795,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;}
                 if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.sensitivity=100;draft.ramp=defaults.ramp;}
-                if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);if(!pair)draft.shared=0;}
+                if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);draft.wheel=defaults.wheel;if(!pair)draft.shared=0;}
                 if(page==TUBE){draft.crt=0;draft.intensity=10;}
                 if(page==KEYS)memcpy(draft.keys,defaults.keys,sizeof draft.keys);
                 if(page==PAD){draft.dead=14;draft.stick=0;memcpy(draft.pad,defaults.pad,sizeof draft.pad);}
@@ -2829,15 +2831,17 @@ static int hotd4_pause_loop(int w, int h)
                     }
                 }else if(page==FEEDBACK){
                     if(!row&&!pair)draft.shared^=1;
-                    if(row==1)draft.force=(draft.force+11+d)%11;
-                    if(row==2)draft.vibration=(draft.vibration+11+d)%11;
-                    if(row>=3&&row<=7)draft.haptic[row-3]=(draft.haptic[row-3]+11+d)%11;
-                    if((row==8||row==9)&&select){
+                    if(row==1)draft.wheel=(draft.wheel+3+d)%3;
+                    if(row==2)draft.force=(draft.force+11+d)%11;
+                    if(row==3)draft.vibration=(draft.vibration+11+d)%11;
+                    if(row>=4&&row<=8)draft.haptic[row-4]=(draft.haptic[row-4]+11+d)%11;
+                    if((row==9||row==10)&&select){
                      stop_motors();
                      int slot=pad_slot(driver_id());
                      if(e.type==SDL_CONTROLLERBUTTONDOWN)for(int i=0;i<2;i++)
                        if(g_pad[i]&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pad[i]))==e.cbutton.which)slot=i;
-                     if(row==9)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     if(row==10)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     else if(wheelReady(slot))testResult=wheelTest(slot,.04f*draft.vibration)?1:2;
                      else testResult=pulse(slot,.065f*draft.force,.065f*draft.vibration,320)?1:2;
                      fprintf(stderr,"[rumble] pad %d test %d\n",slot+1,testResult);
                     }
@@ -2931,7 +2935,7 @@ static void frame_gl(void *arg)
     sceneUpdate();radioTick();or2_sink_poll(0);
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
     if(course_loading())coastPrepare();
-    if(lostPads()||g_pause_requested)stop_motors();else drive_effects();
+    if(lostPads()||g_pause_requested)stop_motors();else{drive_effects();wheel_effects();}
     flowInterpose();
     if(bootDisplay==1||or2_target||activeRes>=6||current.aa||(current.crt&&current.intensity)||or2_w!=or2_display_w||or2_h!=or2_display_h)drawOutput(0);
     if(getenv("OR2_PROBE")&&g_frame%90==0&&rd32(GVA(0x8303cf4))==13)

@@ -13,6 +13,7 @@ typedef struct {
  int detail[5]; /* draw range, LOD, depth precision, cutout AA, particles */
  int lens[3];
  int chrono[3]; /* retain PB, ghost opacity, split notices */
+ int wheel; /* wheel forces: 0 physics, 1 the game's own, 2 both */
 } ORSettings;
 enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
@@ -25,7 +26,7 @@ static int activeReflection;
 static const ORSettings defaults={5,10,10,1,4,0,14,
  {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1}};
+  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},0};
 static void coastPreset(ORSettings *v,int p){
  static const int values[4][12]={{0,0,0,0,0,0,0,0,0,0,2,0},{1,1,1,1,0,1,1,1,1,1,2,1},{2,2,2,2,2,1,2,2,2,2,2,2},{2,2,2,2,3,1,2,3,2,2,2,2}};
  v->style=p;memcpy(v->fx,values[p],sizeof v->fx);
@@ -52,20 +53,22 @@ static void selectAA(int mode){
 }
 static int page,row,orListen,activeRes,saveError;
 int arcade_free,arcade_level;
-static int bootRegion,bootDisplay;
+static int bootRegion,bootDisplay,bootBoard;
+/* The game only starts its wheel boards while it boots. */
+static int wheelPending(void){return current.wheel&&!bootBoard;}
 int arcade_timer(int ticks){
  if(ticks<=0||!current.bonus)return ticks;
  int t=ticks+current.bonus*60;
  return t<600?600:t;
 }
-static int pending(void){return arcade_free!=current.freeplay||bootRegion!=current.region||bootDisplay!=current.display||activeRes!=current.resolution||activeReflection!=current.reflect;}
+static int pending(void){return wheelPending()||arcade_free!=current.freeplay||bootRegion!=current.region||bootDisplay!=current.display||activeRes!=current.resolution||activeReflection!=current.reflect;}
 static char cfg[MAX_PATH+80];
 int or2_w=3840,or2_h=2160,or2_display_w=3840,or2_display_h=2160,or2_af=16;
 float or2_bloom=1,or2_sun=1;
 static int valid_settings(const ORSettings *o){
  for(int i=0;i<4;i++)if((unsigned)o->advanced[i]>3)return 0;
  for(int i=0;i<5;i++)if((unsigned)o->haptic[i]>10)return 0;
- if((unsigned)o->voices>100)return 0;
+ if((unsigned)o->voices>100||(unsigned)o->wheel>2)return 0;
  if(!coastValid(o))return 0;
  if((unsigned)o->freeplay>1||(unsigned)o->level>4||o->bonus< -15||o->bonus>30||o->bonus%5||
     (unsigned)o->region>2||(unsigned)o->autoskip>1||o->sensitivity<50||o->sensitivity>150||
@@ -141,6 +144,9 @@ void or2_load(void){
      if(valid_settings(&t))o=t;
      continue;
     }
+    if(sscanf(line,"wheel=%d",&t.wheel)==1){
+     if((unsigned)t.wheel<3)o=t;continue;
+    }
     int *d=t.detail;
     if(sscanf(line,"chrono=%d %d %d",t.chrono,t.chrono+1,t.chrono+2)==3){
      if((unsigned)t.chrono[0]<2&&(unsigned)t.chrono[1]<=10&&(unsigned)t.chrono[2]<2)o=t;continue;
@@ -171,7 +177,21 @@ void or2_load(void){
  char code[2]={(char)('0'+bootRegion),0};
  _putenv_s("LINDBERGH_REGION",code);_putenv_s("LINDBERGH_COUNTRY",code);
  activeRes=current.resolution;or2_w=widths[activeRes];or2_h=heights[activeRes];activeReflection=current.reflect;or2_cube=128<<activeReflection;if(split_id){arcade_free=1;activeRes=getenv("OR2_PROBE")&&!getenv("OR2_FULL")?0:9;or2_w=widths[activeRes];or2_h=heights[activeRes];if(split_vertical){or2_w=1920;or2_h=2160;}}
+ extern void or2_board_enable(void);
+ bootBoard=current.wheel!=0;if(bootBoard)or2_board_enable();
  or2_params();
+}
+/* Marks the wheel start-up. A mark left by a crash or a hang means the next
+   launch leaves the start-up out once. A normal exit clears it. */
+static char boardMark[MAX_PATH+100];
+static void board_mark_clear(void){DeleteFileA(boardMark);}
+int or2_board_guard(int begin){
+ if(!begin){board_mark_clear();return 1;}
+ snprintf(boardMark,sizeof boardMark,"%s.wheel%d",cfg,split_id);
+ if(DeleteFileA(boardMark))return 0;
+ FILE *f=fopen(boardMark,"w");if(f)fclose(f);
+ atexit(board_mark_clear);
+ return 1;
 }
 static int commit_settings(void){
  char temp[sizeof cfg+24];snprintf(temp,sizeof temp,"%s.%lu.tmp",cfg,GetCurrentProcessId());
@@ -191,12 +211,13 @@ static int commit_settings(void){
  fprintf(f,"camera=%d %d %d\n",draft.lens[0],draft.lens[1],draft.lens[2]);
  fprintf(f,"scene_detail=%d %d %d %d %d\n",draft.detail[0],draft.detail[1],draft.detail[2],draft.detail[3],draft.detail[4]);
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);
+ fprintf(f,"wheel=%d\n",draft.wheel);
  fprintf(f,"frame_rate=%d\n",draft.refresh?120:60);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
  if(!ok||!MoveFileExA(temp,cfg,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileA(temp);return 0;}
  current=draft;or2_params();
  if(pair){
-  LONG h=current.force|(current.vibration<<4);
+  LONG h=current.force|(current.vibration<<4)|(current.wheel<<28);
   for(int j=0;j<5;j++)h|=current.haptic[j]<<(8+j*4);
   InterlockedExchange(&pair->rumble,h);
   InterlockedExchange(&pair->mix,current.music|(current.motor<<7)|(current.effects<<14)|(current.voices<<21));
@@ -213,7 +234,7 @@ static void syncDrive(void){
  if(!pair||!pair->tuning)return;
  LONG h=pair->rumble,m=pair->mix;
  if(pair->camera)for(int j=0;j<3;j++)current.lens[j]=(pair->camera>>(4*j))&15;
- current.force=h&15;current.vibration=(h>>4)&15;
+ current.force=h&15;current.vibration=(h>>4)&15;current.wheel=(h>>28)&3;
  for(int j=0;j<5;j++)current.haptic[j]=(h>>(8+j*4))&15;
  current.music=m&127;current.motor=(m>>7)&127;current.effects=(m>>14)&127;current.voices=(m>>21)&127;
  current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;

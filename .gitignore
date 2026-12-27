@@ -84,6 +84,7 @@
 !/src/lindberghrecomp/src/runtime/nn_culling.h
 !/src/lindberghrecomp/src/runtime/or2_advanced.glsl.h
 !/src/lindberghrecomp/src/runtime/or2_bench.h
+!/src/lindberghrecomp/src/runtime/or2_board.h
 !/src/lindberghrecomp/src/runtime/or2_coast.h
 !/src/lindberghrecomp/src/runtime/or2_config.h
 !/src/lindberghrecomp/src/runtime/or2_decoder.h
@@ -114,6 +115,7 @@
 !/src/lindberghrecomp/src/runtime/or2_time_panel.h
 !/src/lindberghrecomp/src/runtime/or2_times.h
 !/src/lindberghrecomp/src/runtime/or2_viewfinder.h
+!/src/lindberghrecomp/src/runtime/or2_wheel.h
 !/src/lindberghrecomp/src/runtime/overrides.c
 !/src/lindberghrecomp/src/runtime/photo_camera.h
 !/src/lindberghrecomp/src/runtime/photo_filters.h
@@ -150,6 +152,7 @@
 !/src/lindberghrecomp/tools/recomp/driver.py
 !/src/lindberghrecomp/tools/recomp/flags.py
 !/src/lindberghrecomp/tools/recomp/regcache.py
+!/src/lindberghrecomp/tools/recomp/wheel_boards.py
 !/src/objects.txt
 !/src/or2_culling.h
 !/src/single.cmd

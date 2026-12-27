@@ -20,6 +20,7 @@ for key in ('GCC_EXEC_PREFIX','LIBRARY_PATH','COMPILER_PATH','C_INCLUDE_PATH','C
     os.environ.pop(key, None)
 sys.path.insert(0,str(rt))
 from tools.recomp.driver import recompile
+from tools.recomp.wheel_boards import connect
 gen.mkdir(exist_ok=True)
 out.mkdir(exist_ok=True)
 print('Generating local code from your verified ELF', flush=True)
@@ -37,6 +38,7 @@ for name,(expected,edits) in json.loads((src/'adapt.json').read_text()).items():
         old = ''.join(rows[start:end])
         rows[start:end] = [''.join(piece if isinstance(piece,str) else old[slice(*piece)] for piece in parts)]
     path.write_text(''.join(rows), encoding='utf-8', newline='\n')
+connect(gen)
 shutil.copyfile(src/'or2_culling.h',gen/'or2_culling.h')
 sources = [src/x for x in (src/'objects.txt').read_text().splitlines()] + sorted(gen.glob('*.c'))
 if len(sources) != 61:

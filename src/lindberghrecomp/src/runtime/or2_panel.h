@@ -42,9 +42,9 @@ static int canReturn,returnChoice,canRetry,quitRow;
 static int or_count(void){
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
- const int rows[]={11,10,11,PAD_COUNT+4,2,2,12,4,4,7,8,7,16,7,4,7,0,6};return rows[page];
+ const int rows[]={11,10,11,PAD_COUNT+4,2,2,13,4,4,7,8,7,16,7,4,7,0,6};return rows[page];
 }
-static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
+static int or_step(void){return page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?49:page==KEYS?36:page==PAD?29:page==COAST?26:page==VIDEO?39:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?30:72;}
 static int or_top(void){return page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -61,7 +61,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  {L"Steer left",L"Steer right",L"Accelerate",L"Brake",L"Insert coin",L"Start",L"Shift up",L"Shift down",L"View",L"Restore defaults",L"Apply settings"},
  {L"Steering",L"Steering dead zone",L"Accelerate",L"Brake",L"Insert coin",L"Arcade start",L"Extra pause button",L"View",L"Shift up",L"Shift down",L"Previous track",L"Next track",L"Restore defaults",L"Apply settings"},
  {L"Go back",L"Yes, exit game"},{L"On next launch",L"Restart now"},
- {L"Driver change",L"Steering force",L"Vibration master",L"Gear shift",L"Drift",L"Collision",L"Road surface",L"Impulse triggers",L"Test vibration",L"Test triggers",L"Restore defaults",L"Apply settings"},
+ {L"Driver change",L"Wheel feedback",L"Steering force",L"Vibration master",L"Gear shift",L"Drift",L"Collision",L"Road surface",L"Impulse triggers",L"Test vibration",L"Test triggers",L"Restore defaults",L"Apply settings"},
  {L"Display profile",L"Intensity",L"Restore defaults",L"Apply settings"},
  {L"Select track",L"Jump to Custom Radio",L"Play & resume",L"Stop music & resume"},
  {L"Free play",L"Difficulty",L"Starting time",L"Cabinet region",L"Motion notice",L"Restore defaults",L"Apply settings"},
@@ -135,10 +135,11 @@ static const wchar_t *or_label(int i,wchar_t *v){
  }
  if(page==RADIO && i==0)swprintf(v,64,L"%02d / %02d",radioTrack+1,15+fileCount);
  if(page==FEEDBACK){
-  if(i>=3&&i<=7)swprintf(v,64,L"%d%%",draft.haptic[i-3]*10);
+  if(i>=4&&i<=8)swprintf(v,64,L"%d%%",draft.haptic[i-4]*10);
   if(!i&&pair)return split_keyboard?L"P1 pad   /   P2 keyboard":L"Two controllers";
   if(i==0)wcscpy(v,draft.shared?L"One pad":L"Automatic");
-  if(i==1||i==2)swprintf(v,64,L"%d%%",10*(i==1?draft.force:draft.vibration));
+  if(i==1)wcscpy(v,draft.wheel==1?L"Original":draft.wheel==2?L"Combined":L"Physics");
+  if(i==2||i==3)swprintf(v,64,L"%d%%",10*(i==2?draft.force:draft.vibration));
  }
  if(page==TUBE){
   const wchar_t *profiles[]={L"Off",L"Arcade CRT",L"Soft CRT",L"Sharp CRT",L"SD 29\" FST",L"DX 46\""};
@@ -222,7 +223,9 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  }
  if(page==FEEDBACK){
    swprintf(sub,128,L"%ls  /  D%d  /  %ls",g_pad[0]&&g_pad[1]?L"2 pads":g_pad[0]||g_pad[1]?L"1 pad":L"No pad",driver_id()+1,
-       testResult==1?L"Pulse sent":testResult==2?L"Rumble unavailable":testResult==3?L"Trigger pulse sent":testResult==4?L"Triggers unavailable":testResult==5?L"Increase trigger strength":row==7||row==9?L"Requires supported triggers":L"Adjust strength");
+       testResult==1?L"Pulse sent":testResult==2?L"Rumble unavailable":testResult==3?L"Trigger pulse sent":testResult==4?L"Triggers unavailable":testResult==5?L"Increase trigger strength":row==8||row==10?L"Requires supported triggers":
+       draft.wheel==1&&(row==4||row==5)?L"Not used by Original wheel feedback":L"Adjust strength");
+   if(row==1)swprintf(sub,128,L"%ls%ls",draft.wheel==1?L"Steering wheels: the arcade game's own forces":draft.wheel==2?L"Steering wheels: physics plus the arcade's knocks":L"Steering wheels: forces from the car",draft.wheel&&!bootBoard?L"  /  Restart":L"");
    pause_text(dc,hint,34,98,sub,ice);
  }
  if(page==PAD)pause_text(dc,hint,34,98,L"Start pauses and resumes a race",ice);

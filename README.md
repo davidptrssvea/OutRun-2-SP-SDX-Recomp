@@ -33,6 +33,25 @@ The renderer chooses capabilities automatically. Drivers with complete NVIDIA ve
 
 The alternate path has been exercised on Mesa llvmpipe and on NVIDIA hardware. Physical AMD and Intel cards still need testing. For a graphics report include the GPU, driver version and the lines beginning with `[graphics]` from Local/setup.log. Remove private paths before sharing.
 
+## Steering wheels
+
+A force feedback wheel gets forces worked out from the car: centring that grows with speed, counter-steer in a drift, kerbs and grass, engine shake, gear changes and impacts. Set them under **Drivers & feedback** in the pause menu. **Steering force** sets the centring, damping and counter-steer. **Vibration master** sets the road, engine, gear change and impact effects. **Drift**, **Road surface**, **Gear shift** and **Collision** adjust them one by one. Set **Steering force** and **Vibration master** to 0% to turn wheel forces off. Test it with **Test vibration**.
+
+**Wheel feedback** on the same page selects the source of the forces:
+
+* **Physics** is the description above, with a notch in the menus for each choice. This is the default.
+* **Original** plays what the game sends to the wheel boards of its SDX cabinet: a spring and damper that follow the speed, and its own kerbs, knocks and hits. **Steering force**, **Vibration master**, **Road surface** and **Collision** scale it. **Drift** and **Gear shift** do not apply.
+* **Combined** is Physics with the game's kerbs and knocks on top.
+
+Original and Combined need a restart the first time, because the game starts its wheel boards while it boots. If that start-up fails, the game goes on with Physics. The lines beginning with `[board]` and `[wheel]` in Local/runtime.log say what happened.
+
+* SDL2 must see the wheel as a game controller. If it does not, set the `SDL_GAMECONTROLLERCONFIG` environment variable to a mapping for your wheel before starting the kit. The steering must be mapped to a stick and the pedals to the triggers.
+* Lower **Steering dead zone** under **Controller**. The default of 14% suits a stick, not a wheel.
+* Set the rotation to about 270 degrees in the driver of your wheel, like the cabinet.
+* The wheel must offer DirectInput constant force and spring effects. Other controllers keep normal vibration.
+
+This is new and has not been tested on a physical wheel or in Split Screen yet. Start with low strengths and keep your hands clear of the spokes.
+
 ## Your local copy
 
 Everything created during use stays under **Local**. Move the entire extracted folder while the game is closed. Make one shortcut to Start.exe. Recreate that shortcut after moving if necessary.
