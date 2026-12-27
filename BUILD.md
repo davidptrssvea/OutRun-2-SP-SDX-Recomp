@@ -25,6 +25,8 @@ Start.exe --setup
 
 Use `--graphics` for the graphics check alone on an installed copy. A failed driver check returns a nonzero exit code and records the reason in Local/setup.log. The CLI installer can prepare a copy offline before a suitable GPU driver is available. Run `--doctor` before using that copy. The setup window runs the graphics check automatically after installation.
 
+Some Windows builds of tar.exe require an external Zstandard filter. If tar reports it cannot launch zstd, setup downloads the [official x64 ZIP](https://github.com/meta/zstd/releases/download/v1.6.0/zstd-v1.6.0-win64.zip), verifies its SHA-256 and uses the extractor inside the temporary build folder. No system installation or PATH change is needed. For offline setup on those systems, place zstd-v1.6.0-win64.zip alongside the packages. Setup verifies the same hash and never downloads a missing offline file.
+
 The optional offline folder must contain every archive listed in packages.lock under its exact filename. It is also accepted as the first argument after --upgrade. Package URLs are the filenames appended to https://repo.msys2.org/mingw/mingw64/. A missing or mismatched package stops setup. Do not ignore a checksum failure. Rebuilds generate a new local copy from the verified revision. The compiler runs with the portable tools and system folders on PATH.
 
 Configuration arguments are the zero-based monitor, profile, resolution and target Hz. Profiles 0–3 are Arcade Original, Arcade Plus, Deluxe and Sunset Edition. Resolutions 0–5 are 720p, 900p, 1080p, 1440p, 1800p and 2160p. IDs 6–10 are 2560×1080, 3440×1440, 3840×1600, 3840×1080 and 5120×1440. Choose 60 or 120 Hz. Your Windows display mode and driver must support the requested presentation rate.
