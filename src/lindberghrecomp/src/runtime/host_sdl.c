@@ -2838,6 +2838,7 @@ static int hotd4_pause_loop(int w, int h)
                      if(e.type==SDL_CONTROLLERBUTTONDOWN)for(int i=0;i<2;i++)
                        if(g_pad[i]&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pad[i]))==e.cbutton.which)slot=i;
                      if(row==9)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     else if(wheelReady(slot))testResult=wheelTest(slot,.04f*draft.vibration)?1:2;
                      else testResult=pulse(slot,.065f*draft.force,.065f*draft.vibration,320)?1:2;
                      fprintf(stderr,"[rumble] pad %d test %d\n",slot+1,testResult);
                     }
@@ -2931,7 +2932,7 @@ static void frame_gl(void *arg)
     sceneUpdate();radioTick();or2_sink_poll(0);
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
     if(course_loading())coastPrepare();
-    if(lostPads()||g_pause_requested)stop_motors();else drive_effects();
+    if(lostPads()||g_pause_requested)stop_motors();else{drive_effects();wheel_effects();}
     flowInterpose();
     if(bootDisplay==1||or2_target||activeRes>=6||current.aa||(current.crt&&current.intensity)||or2_w!=or2_display_w||or2_h!=or2_display_h)drawOutput(0);
     if(getenv("OR2_PROBE")&&g_frame%90==0&&rd32(GVA(0x8303cf4))==13)

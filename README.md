@@ -33,6 +33,16 @@ The renderer chooses capabilities automatically. Drivers with complete NVIDIA ve
 
 The alternate path has been exercised on Mesa llvmpipe and on NVIDIA hardware. Physical AMD and Intel cards still need testing. For a graphics report include the GPU, driver version and the lines beginning with `[graphics]` from Local/setup.log. Remove private paths before sharing.
 
+## Steering wheels
+
+A force feedback wheel gets forces worked out from the car: centring that grows with speed, counter-steer in a drift, kerbs and grass, engine shake, gear changes and impacts. Set them under **Drivers & feedback** in the pause menu. **Steering force** sets the centring, damping and counter-steer. **Vibration master** sets the road, engine, gear change and impact effects. **Drift**, **Road surface**, **Gear shift** and **Collision** adjust them one by one. Set **Steering force** and **Vibration master** to 0% to turn wheel forces off. Test it with **Test vibration**.
+
+* SDL2 must see the wheel as a game controller. If it does not, set the `SDL_GAMECONTROLLERCONFIG` environment variable to a mapping for your wheel before starting the kit. The steering must be mapped to a stick and the pedals to the triggers.
+* Lower **Steering dead zone** under **Controller**. The default of 14% suits a stick, not a wheel.
+* The wheel must offer DirectInput constant force and spring effects. Other controllers keep normal vibration.
+
+This is new and has not been tested on a physical wheel or in Split Screen yet. Start with low strengths and keep your hands clear of the spokes.
+
 ## Your local copy
 
 Everything created during use stays under **Local**. Move the entire extracted folder while the game is closed. Make one shortcut to Start.exe. Recreate that shortcut after moving if necessary.

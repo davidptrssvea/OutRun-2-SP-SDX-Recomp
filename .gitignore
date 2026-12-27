@@ -114,6 +114,7 @@
 !/src/lindberghrecomp/src/runtime/or2_time_panel.h
 !/src/lindberghrecomp/src/runtime/or2_times.h
 !/src/lindberghrecomp/src/runtime/or2_viewfinder.h
+!/src/lindberghrecomp/src/runtime/or2_wheel.h
 !/src/lindberghrecomp/src/runtime/overrides.c
 !/src/lindberghrecomp/src/runtime/photo_camera.h
 !/src/lindberghrecomp/src/runtime/photo_filters.h

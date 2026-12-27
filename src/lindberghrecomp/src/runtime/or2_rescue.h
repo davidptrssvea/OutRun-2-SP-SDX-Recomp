@@ -27,13 +27,14 @@ static void pad_event(const SDL_Event *e){
    if(!strcmp(reservation[s],key)){i=s;break;}
   }
   if(i<0){SDL_GameControllerClose(p);return;}
-  g_pad[i]=p;strcpy(reservation[i],key);
+  g_pad[i]=p;strcpy(reservation[i],key);wheelOpen(i);
   if(pair&&i==split_id-1)InterlockedOr(&pair->connected,1<<i);
   fprintf(stderr,"[pad] player %d id %d: %s\n",i+1,id,SDL_GameControllerName(p));
  }else if(e->type==SDL_CONTROLLERDEVICEREMOVED){
   for(int i=0;i<2;i++)if(isPad(i,e->cdevice.which)){
    int active=i==pad_slot(driver_id());
    if(i==rumbling||i==triggerSlot)stop_motors();
+   wheelClose(i);
    SDL_GameControllerClose(g_pad[i]);g_pad[i]=NULL;
    if(pair&&i==split_id-1)InterlockedAnd(&pair->connected,~(1<<i));
    if(active&&(inRace()||course_loading())){

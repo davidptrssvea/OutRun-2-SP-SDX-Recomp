@@ -8,6 +8,7 @@ This is an unofficial desktop project. No affiliation with or endorsement by the
 * Integration work is based on [lindbergh-recomp-ports](https://github.com/lialan/lindbergh-recomp-ports), base revision 13d758a0a95d4e1aba81c60df9e89a8b9c789deb. The upstream [MIT notice](THIRD-PARTY.txt) is included.
 * Doug Lea's allocator carries its own permission notice in [malloc.c](src/lindberghrecomp/third_party/dlmalloc/malloc.c).
 * SMAA shader code and lookup tables are from [iryoku/smaa](https://github.com/iryoku/smaa) and are independent of the game. Keep the [SMAA notice](src/lindberghrecomp/src/runtime/smaa/LICENSE.txt) with the source.
+* The wheel force feedback in [or2_wheel.h](src/lindberghrecomp/src/runtime/or2_wheel.h) is adapted from Endprodukt's OutRun 2 SP SDX physics force feedback in [njz3/linuxloader](https://github.com/njz3/linuxloader), first added in commit a233e8a. Linux Loader is by the [Linux Loader Development Team](https://github.com/lindbergh-loader/) and licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). That file is under the same terms, which exclude commercial use. The header lists the changes.
 * The portable guide draws its own interface. The setup executable is built from the two included C# files. It contains no executable resources from the game.
 
 ## External dependencies
