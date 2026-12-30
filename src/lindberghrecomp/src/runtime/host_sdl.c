@@ -489,6 +489,12 @@ unsigned or2_axis(unsigned ch){
  if(!dual && seat!=active)return ch?0:32768;
  SDL_GameController *pad=split_keyboard&&split_id==2?NULL:g_pad[pad_slot(seat)];
  if(ch==0){
+   /* Hidden two-seat regression drive for the rightmost Original Course.
+      Only enabled with the isolated QA profile and simulated pedals. */
+   if (split_id && g_frame >= 902 && g_frame < 959 && getenv("OR2_PROBE") &&
+       getenv("OR2_TEST") && getenv("OR2_QA_CFG") && getenv("LINDBERGH_HIDDEN") &&
+       getenv("OR2_QA_ORIGINAL") && rd32(GVA(0x08303cf4)) == 10)
+       return g_frame < 922 || g_frame >= 940 ? 63000 : 32768;
    int x=mappedSteering(pad,&current,&wt);
    static unsigned last=~0u;static int keyX,lastSeat=-1;
    if(seat==active){
@@ -504,6 +510,8 @@ unsigned or2_axis(unsigned ch){
  if(ch==1||ch==2){
  int v=pedal(pad,ch-1);
  if(seat==active && race_key(ch+1))v=32767;
+ if(ch==1 && split_id==1 && g_frame>=3350 && g_frame<3670 && getenv("OR2_TEST") &&
+    getenv("OR2_PROBE") && getenv("OR2_QA_CFG") && getenv("LINDBERGH_HIDDEN") && getenv("OR2_QA_TRAIL"))return 0;
  if(seat==active && getenv("OR2_TEST") && ch==1 && g_frame>1100 && (g_frame%180<65 || (getenv("OR2_DRIVE") && g_frame>1700)))v=32767;
  return v>0?2*v:0;
  }
@@ -1392,7 +1400,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX RC5 Fix 3 / 0.8.0-rc5-fix3 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    fprintf(stderr,"[wheel] SDX RC5 Fix 5 / 0.8.0-rc5-fix5 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
     wtFromLauncher();
     if(wtActive&&!wtMethodSaved){
       for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)&&wtCanForce(ix)){
@@ -1858,6 +1866,45 @@ static int gl_take(void) { return SDL_GL_MakeCurrent(g_win.win, g_win.gl) == 0; 
 #endif
 static void frame_gl(void *arg);
 static void host_frame_done(void);
+
+/* Count deadlines per cabinet, never across the pair. The link wait can
+ * use up the guest frame before this seat gets its first decode step.
+ * Give a late seat a bounded slice while the stage/branch is pending.
+ * Leave early completion and all collision/visibility flags to SDX. */
+static unsigned courseLate,courseBudget;
+int or2_stream_yield(unsigned pumps)
+{
+    if (rd32(GVA(0x08303CF4)) != 15) return 1;
+    const unsigned area = GVA(0x08264540);
+    unsigned budget = 16;
+    if (split_id && (rd32(area) != 18 || rd32(area+4) != 18 || rd32(area+8) != 18))
+        budget = 32;
+    if (!pumps) ++courseLate;
+    if (pumps < budget) { ++courseBudget; return 0; }
+    return 1;
+}
+
+/* The renderer may finish a frame after the arcade gzip deadline.
+ * Report load transitions and the AA backend actually in use so a
+ * missing branch can be distinguished from a display-only fault. */
+static void course_stream_log(void)
+{
+    static unsigned previous = ~0u;
+    if (rd32(GVA(0x08303cf4)) != 15) {
+        previous = ~0u;
+        courseLate = courseBudget = 0;
+        return;
+    }
+    const unsigned area = GVA(0x08264540), car = GVA(0x08279da0);
+    const unsigned stage = rd32(car + 0x70);
+    const unsigned road = rd32(area), branch = rd32(area + 4);
+    const unsigned state = (stage << 2) | ((road == 18) << 1) | (branch == 18);
+    if (state == previous) return;
+    previous = state;
+    fprintf(stderr, "[course] %s P%d f%u stage %u segment %u road %u branch %u DLAA %s late %u extra %u\n",
+            "RC5-Fix5", split_id ? split_id : 1, g_frame, stage, (unsigned)rd16(car + 0x6c), road, branch,
+            dlActive() ? "active" : dlSelected() ? "requested" : "off", courseLate, courseBudget);
+}
 
 void host_swap(void)
 {
@@ -3138,8 +3185,11 @@ static void frame_gl(void *arg)
     }
 #endif
     extern void or2_music_active(int);or2_music_active(playing()>=0);
+    extern void or2_road_motion(int,int);
+    or2_road_motion(inRace()&&!retry_loading(),(int)rd32(GVA(0x8279da0)+0x3ac));
     if(split_id&&g_frame%150==0&&getenv("OR2_PROBE"))fprintf(stderr,"[vs-input] f%u mask%ld gas%u\n",g_frame,pair->keys[0]|pair->keys[1],or2_axis(1));
     if(pair)InterlockedExchange(&pair->racing[split_id-1],inRace());
+    course_stream_log();
     split_log();taEnd(rd32(GVA(0x8303cf4)));driver_tick();finish_pair();if(!split_id)record_frame();
     if(pair&&pair->rate)current.refresh=pair->rate==120;
     if(pair){LONG choice=pair->syncChoice;if(choice)current.vsync=choice==2;}

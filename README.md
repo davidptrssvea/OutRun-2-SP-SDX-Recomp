@@ -2,15 +2,19 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## RC5 Fix 4 · Sveakungen Arcade
+## RC5 Fix 5 · Sveakungen Arcade
 
 Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
 
-**Updating from RC5 Fix 3** · Close the game and back up your installation. Extract the contents of the new **SDX-RC5-Fix4** folder into your current installation folder, alongside **Start.exe**. Keep **Local** in place. The next launch updates the version marker for a complete RC5 Fix 3 installation. This launcher update keeps that build’s game runtime and requires no rebuild.
+**Updating from RC5 Fix 4 or earlier.** Back up the installation. Close the game and copy the contents of **SDX-RC5-Fix5** next to **Start.exe**. Keep **Local**. Run **Setup.cmd**, leave the dump field blank and choose **Upgrade** to rebuild the runtime. Keep standard and wheel editions separate.
 
-**Other versions** · For an older build on this track, back up your folder, extract as above, open **Setup.cmd**, leave the dump field empty and choose **Upgrade**. Use separate folders for the regular and wheel builds.
+### Engine sound and split-screen forks
 
-**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC5-Fix4/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+* **Player engine.** The mixer now fades changes in the engine layers over 128 samples (about 2.7 ms at 48 kHz). A small cut near 540 Hz and lift around 3.1 kHz target the muffled buzz. This filter applies only to the engine bus. The pitch, loop points, music and voice levels are preserved. To isolate a sound, compare **Pause > Audio mixer > Player engine** at your normal setting and at zero, applying each change. Restore your usual volume afterwards.
+* **Original Course.** Linked players now have a separate allowance for decoding the next road and branch when the frame deadline has passed. The game still decides when the road and collision data are ready. If the track disappears, note which view, course and fork, then save the relevant [route], [course] and [vs] lines from **Local/versus-p1.log** and **Local/versus-p2.log** before the next race. Remove personal paths.
+* **For builders.** Run `python src/check_audio_course.py` with SDX_GCC set to your MinGW-w64 compiler for the stereo, response, ramp and two-seat deadline tests.
+
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC5-Fix5/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
 
 ## RC5 Fix 3
 
@@ -43,7 +47,7 @@ This kit opens at the live input preview for a fresh Thrustmaster T300RS setup m
 
 ## Wheel Test 09 · Compare wheel feedback from the pause menu
 
-Install **SDX-Portable-win64-0.8.0-rc5-fix4.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+Install **SDX-Portable-win64-0.8.0-rc5-fix5.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
 
 Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. With no saved method, recognised Logitech and Thrustmaster profiles start on **Enhanced**. Other profiles start on Classic. A saved method, including Classic, takes priority across the installation. Choosing a method leaves the launcher force limit unchanged.
 

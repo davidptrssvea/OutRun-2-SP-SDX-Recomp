@@ -10,6 +10,7 @@
 !/src/entry.c
 !/src/check_wheel.py
 !/src/check_moza.py
+!/src/check_audio_course.py
 !/src/portable_path.h
 !/NOTICE.md
 !/README.md

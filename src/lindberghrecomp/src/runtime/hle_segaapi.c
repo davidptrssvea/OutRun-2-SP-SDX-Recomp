@@ -62,6 +62,7 @@ typedef struct SegaBuf {
     double   pos;                     /* in frames */
     uint32_t loop_start, loop_end, end;   /* bytes */
     float    vol[2];
+    float    lastMotor[2][2]; /* per-channel sends at the previous mix boundary */
     float    atten;                   /* SetSynthParam 0, as a gain */
     float    level[2][NSEND];
     uint32_t route[2][NSEND];
@@ -89,6 +90,33 @@ void or2_mix_levels(int music,int engine,int fx,int voice,int skid){
  SDL_AtomicSet(&busGain[0],music);SDL_AtomicSet(&busGain[1],engine);SDL_AtomicSet(&busGain[2],fx);SDL_AtomicSet(&busGain[3],voice);
 }
 void or2_music_active(int on){SDL_AtomicSet(&songActive,on);}
+/* PlayRoadCondition receives ICS players 5 and 4. Fade in those two
+   loops at the first roll only. Never read guest memory on the mixer
+   thread, and never gate the engine, announcer, music or skid bus. */
+static SDL_atomic_t roadMute;
+/* PlayCheer uses ICS 2. Three loud, sustained crowd voices can
+   mask idle on the grid even when neither surface voice is playing.
+   Ease the crowd back over about half a second once the car moves. */
+static float crowdLevel(float level,int opening,int frames){
+ float goal=.125f+.875f*(opening*.01f);
+ float step=(float)frames/(level>goal?7200.f:24000.f);
+ return level>goal?fmaxf(goal,level-step):fminf(goal,level+step);
+}
+static int roadOpening(int *rolling,int race,int speed){
+ if(!race){*rolling=0;return 100;}
+ if(*rolling)return 100;
+ if(speed<0||speed>=600)return 0;
+ if(speed>=8){*rolling=1;return 100;}
+ return (speed*100+4)/8;
+}
+void or2_road_motion(int race,int speed){
+ static int rolling,previous=-1;
+ int gain=roadOpening(&rolling,race,speed);
+ SDL_AtomicSet(&roadMute,100-gain);
+ if(gain!=previous&&getenv("OR2_PROBE"))
+  fprintf(stderr,"[road-audio] race %d speed %d surface gain %d%%\n",race,speed,gain);
+ previous=gain;
+}
 /* Jennifer_VGA: stream 0 carries songs and beach ambience. Mono CRI
    voices have an owner at +0x64. PlayEngine uses ICS players 0 and 1.
    Resolve ownership on the guest thread when a voice is (re)assigned. */
@@ -96,6 +124,8 @@ static int voice_bus(uint32_t user){
  if(user==GVA(0x08927a68))return 0;
  if(user>=GVA(0x08932000)&&user<GVA(0x08960000)){
    uint32_t owner=rd32(user+0x64);
+   if(owner&&owner==rd32(GVA(0x085a5768)))return 6;
+   if(owner&&(owner==rd32(GVA(0x085a5770))||owner==rd32(GVA(0x085a5774))))return 5;
    for(int i=0;owner&&i<32;i++)
     if(owner==rd32(GVA(0x085a56e0)+i*4))return SDL_AtomicGet(&voiceMask[i])?3:2;
    /* SDX PlaySkid uses ICS player 3. Players 4/5 handle the road
@@ -122,7 +152,7 @@ static float level01(uint32_t v) { return (float)(v / 4294967295.0); }
 static float sample(const SegaBuf *b, uint32_t frame, int ch)
 {
     uint32_t off = frame * frame_bytes(b) + (uint32_t)ch * (b->format == 0x04 ? 1 : 2);
-    if (off + 2 > b->size) return 0;
+    if (off >= b->size || (b->format != 0x04 && b->size-off < 2)) return 0;
     if (b->format == 0x04) return (((const uint8_t *)GP(b->data))[off] - 128) / 128.0f;
     int16_t s;
     memcpy(&s, (const uint8_t *)GP(b->data) + off, 2);
@@ -160,15 +190,56 @@ static float g_master = 1.0f;
 void segaapi_master_gain(float g) { if (g > 0) g_master = g; }
 
 #include "or2_decoder.h"
+/* Only the two PlayEngine players use this path. Work on the sum of
+   their layers so changing the number of voices doesn't change the EQ.
+   Peaking filters at 48 kHz: 540 Hz -3.2 dB Q .92, 3100 Hz +1.8 dB Q .82.
+   The original PCM, loop points, pitch and playback clocks are unchanged. */
+typedef struct {float z[2][2][2];} MotorEQ;
+static float motorTone(MotorEQ *eq,int ch,float x)
+{
+    static const float c[2][5]={
+      {.986405955f,-1.907001304f,.925369441f,-1.907001304f,.911775396f},
+      {1.041059522f,-1.509920723f,.602317891f,-1.509920723f,.643377414f}
+    };
+    for(int k=0;k<2;k++){
+        float *s=eq->z[ch][k];
+        float y=c[k][0]*x+s[0];
+        s[0]=c[k][1]*x-c[k][3]*y+s[1];
+        s[1]=c[k][2]*x-c[k][4]*y;
+        x=y;
+    }
+    return x;
+}
+static float motorRamp(float before,float target,int i)
+{
+    return i>=127?target:before+(target-before)*((i+1)*(1.f/128.f));
+}
+
 static void mix(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
     float *out = (float *)stream;
     int frames = len / (int)(2 * sizeof(float));
+    /* The SDL callback requests 1024 frames. Keep the same processing
+       if a diagnostic sink provides a larger block. */
+    enum { CHUNK=1024, CHUNK_BYTES=CHUNK*2*sizeof(float) };
+    while(len>CHUNK_BYTES){
+        mix(ud,stream,CHUNK_BYTES);
+        stream+=CHUNK_BYTES;len-=CHUNK_BYTES;
+    }
+    frames=len/(2*sizeof(float));
+    float motor[CHUNK*2]={0};
+    static MotorEQ tone;
+    int engineActive=0;
     mixed_frames += (unsigned)frames;
     memset(stream, 0, (size_t)len);
     LOCK();
-    float gain[5];for(int i=0;i<5;i++)gain[i]=SDL_AtomicGet(&busGain[i])*.01f;
+    float gain[7];for(int i=0;i<5;i++)gain[i]=SDL_AtomicGet(&busGain[i])*.01f;
+    int opening=100-SDL_AtomicGet(&roadMute);
+    gain[5]=gain[2]*opening*.01f;
+    static float crowd=1.f;
+    crowd=crowdLevel(crowd,opening,frames);
+    gain[6]=gain[2]*crowd;
     radioMix(out,frames,gain[0]*.63f);
     if(!SDL_AtomicGet(&songActive))gain[0]=gain[2];
     else if(deck.wanted)gain[0]=0;
@@ -182,6 +253,9 @@ static void mix(void *ud, Uint8 *stream, int len)
         int chans = b->chans >= 2 ? 2 : 1;
         float gl[2], gr[2];
         for (int ch = 0; ch < chans; ch++) {gains(b,ch,&gl[ch],&gr[ch]);gl[ch]*=gain[b->bus];gr[ch]*=gain[b->bus];}
+        int engine=b->bus==1;
+        if(engine&&gain[1]>0)engineActive=1;
+        float *dst=engine?motor:out;
         for (int i = 0; i < frames; i++) {
             uint32_t f = (uint32_t)b->pos;
             if (b->looping && !b->release ? f >= lend : f >= end) {
@@ -198,12 +272,24 @@ static void mix(void *ud, Uint8 *stream, int len)
             for (int ch = 0; ch < chans; ch++) {
                 float s = sample(b, f, ch);
                 if (fraction) s += (sample(b, next, ch) - s) * fraction;
-                out[2 * i]     += s * gl[ch];
-                out[2 * i + 1] += s * gr[ch];
+                float left=gl[ch],right=gr[ch];
+                if(engine&&i<127&&gain[1]>0){
+                    left=motorRamp(b->lastMotor[ch][0],left,i);
+                    right=motorRamp(b->lastMotor[ch][1],right,i);
+                }
+                dst[2*i]+=s*left;
+                dst[2*i+1]+=s*right;
             }
             b->pos += step;
         }
+        if(engine)for(int ch=0;ch<chans;ch++){
+            float *v=b->lastMotor[ch];
+            v[0]=gain[1]>0?motorRamp(v[0],gl[ch],frames-1):0;
+            v[1]=gain[1]>0?motorRamp(v[1],gr[ch],frames-1):0;
+        }
     }
+    if(!engineActive)memset(&tone,0,sizeof tone);
+    else for(int i=0;i<frames*2;i++)out[i]+=motorTone(&tone,i&1,motor[i]);
     UNLOCK();
 
     for (int i = 0; i < frames * 2; i++) out[i] *= g_master;
@@ -414,7 +500,7 @@ static void h_destroy(CPU *c)
     UNLOCK();
     RET(SEGA_OK);
 }
-static void h_play(CPU *c)  { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) { b->bus=voice_bus(b->user); if(getenv("OR2_PROBE"))fprintf(stderr,"[or2-bus] %d user %x owner %x\n",b->bus,b->user,b->user>=GVA(0x08932000)&&b->user<GVA(0x08960000)?rd32(b->user+0x64):0); b->playing = 1; b->paused = 0; b->release = 0; } UNLOCK(); RET(SEGA_OK); }
+static void h_play(CPU *c)  { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) { memset(b->lastMotor,0,sizeof b->lastMotor); b->bus=voice_bus(b->user); if(getenv("OR2_PROBE"))fprintf(stderr,"[or2-bus] %d user %x owner %x\n",b->bus,b->user,b->user>=GVA(0x08932000)&&b->user<GVA(0x08960000)?rd32(b->user+0x64):0); b->playing = 1; b->paused = 0; b->release = 0; } UNLOCK(); RET(SEGA_OK); }
 static void h_stop(CPU *c)  { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) { b->playing = 0; b->paused = 0; } UNLOCK(); RET(SEGA_OK); }
 static void h_pause(CPU *c) { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) b->paused = 1; UNLOCK(); RET(SEGA_OK); }
 /* status: 0 stop, 1 active, 2 pause */
@@ -435,7 +521,7 @@ static void h_set_pos(CPU *c)
     RET(SEGA_OK);
 }
 static void h_get_user(CPU *c) { SegaBuf *b = buf_of(A32(0)); RET(b ? b->user : 0); }
-static void h_set_user(CPU *c) { SegaBuf *b = buf_of(A32(0)); if(b){LOCK();b->user=A32(1);b->bus=voice_bus(b->user);UNLOCK();} RET(SEGA_OK); }
+static void h_set_user(CPU *c) { SegaBuf *b = buf_of(A32(0)); if(b){LOCK();if(b->user!=A32(1))memset(b->lastMotor,0,sizeof b->lastMotor);b->user=A32(1);b->bus=voice_bus(b->user);UNLOCK();} RET(SEGA_OK); }
 static void h_set_loop(CPU *c) { SegaBuf *b = buf_of(A32(0)); if (b) b->looping = A32(1) != 0; RET(SEGA_OK); }
 static void h_set_release(CPU *c) { SegaBuf *b = buf_of(A32(0)); if (b) b->release = A32(1) != 0; RET(SEGA_OK); }
 static void h_set_start(CPU *c) { SegaBuf *b = buf_of(A32(0)); if (b) b->loop_start = A32(1); RET(SEGA_OK); }

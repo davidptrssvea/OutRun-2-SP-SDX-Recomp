@@ -16,7 +16,7 @@ using System.Drawing.Drawing2D;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 static class Kit {
- internal const string Version="0.8.0-rc5-fix4";
+ internal const string Version="0.8.0-rc5-fix5";
  internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),
@@ -34,13 +34,6 @@ static class Kit {
     yield return Single;
     yield return Path.Combine(Game,"Jennifer_VGA");
     yield return Ini;
- }
- // This update changes only the guide. Only its exact predecessor on
- // this track has identical runtime sources. Never relabel a partial kit.
- internal static void AcceptPreviousRuntime(){
-    Plain(Installer);
-    if(File.Exists(Installer)&&File.ReadAllText(Installer)=="0.8.0-rc5-fix3"&&Required().All(File.Exists))
-       Save(Installer,Version);
  }
  internal static bool Ready { get {return File.Exists(Installer)&&File.ReadAllText(Installer)==Version&&Required().All(File.Exists);} }
  internal static string Issue(){
@@ -477,7 +470,6 @@ static class Start {
      if(args.Length>0&&args[0]=="--check"){Kit.Verify(Kit.Find(args[1]),null);return 0;}
      Directory.CreateDirectory(Kit.Data);
      Kit.Status=s=>{if(!s.StartsWith("Compiled ")&&!s.StartsWith("Linking "))Kit.Report(s);};
-     if(args.Length==0||args[0]=="--setup"||args[0]=="--doctor")Kit.AcceptPreviousRuntime();
      // Arcade passes --setup only for Open game settings. Shift is a
      // shortcut for standalone starts, never a request from the arcade.
      if(args.Length==0){
