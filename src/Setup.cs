@@ -104,6 +104,14 @@ sealed class Setup:Form {
   }
   return def;
  }
+ protected override void OnHandleCreated(EventArgs e){
+  base.OnHandleCreated(e);
+  SveaTitleBar.Apply(Handle,SystemInformation.HighContrast);
+ }
+ protected override void OnSystemColorsChanged(EventArgs e){
+  base.OnSystemColorsChanged(e);
+  if(IsHandleCreated)SveaTitleBar.Apply(Handle,SystemInformation.HighContrast);
+ }
  internal Setup(){
   using(Graphics g=CreateGraphics())scale=Math.Min(g.DpiX/96f,Math.Min(Screen.PrimaryScreen.WorkingArea.Height/704f,Screen.PrimaryScreen.WorkingArea.Width/860f));
   AutoScaleMode=AutoScaleMode.None;DoubleBuffered=true;StartPosition=FormStartPosition.CenterScreen;
@@ -137,7 +145,7 @@ sealed class Setup:Form {
   restore=ActionAt("Restore settings",229,529,166,tile,()=>Work(()=>Kit.Restore(),"Settings restored.",true));
   bench=ActionAt("Run benchmark",407,529,173,tile,()=>Go(true));
   play=ActionAt("Save & play",593,529,193,ice,()=>Go(false,true));
-  LabelAt(new Label(),"Single Player & Split Screen    /    Hold Shift at launch to reopen setup",34,597,750,29,Color.FromArgb(175,189,222),14);
+  LabelAt(new Label(),"Open game settings in Sveakungen Arcade    /    Shift + Start.exe outside Arcade",34,597,750,29,Color.FromArgb(175,189,222),14);
   timer.Interval=90;timer.Tick+=(s,e)=>Input();timer.Start();
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
   FormClosed+=(s,e)=>timer.Dispose();
@@ -219,4 +227,27 @@ sealed class Setup:Form {
     g.DrawString("OutRun 2 SP",big,b,31,47);g.DrawString("OutRun 2 SP",big,Brushes.White,29,44);
   }
  }
+}
+
+internal static class SveaTitleBar
+{
+    // Windows uses COLORREF (BGR). Keep native system buttons and hit testing.
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(System.IntPtr hwnd, int attribute, ref int value, int bytes);
+    public static int LastResult = int.MinValue;
+    public static void Apply(System.IntPtr hwnd, bool contrast)
+    {
+        if (hwnd == System.IntPtr.Zero) return;
+        try {
+            int dark = contrast ? 0 : 1;
+            int caption = contrast ? -1 : 0x140502;
+            int text = contrast ? -1 : 0xFFFAF8;
+            int border = contrast ? -1 : 0x543C26;
+            DwmSetWindowAttribute(hwnd, 20, ref dark, 4);
+            LastResult = DwmSetWindowAttribute(hwnd, 35, ref caption, 4)
+                       | DwmSetWindowAttribute(hwnd, 36, ref text, 4)
+                       | DwmSetWindowAttribute(hwnd, 34, ref border, 4);
+        } catch (System.DllNotFoundException) {
+        } catch (System.EntryPointNotFoundException) {}
+    }
 }

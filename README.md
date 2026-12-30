@@ -2,6 +2,16 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
+## RC5 Fix 4 · Sveakungen Arcade
+
+Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
+
+**Updating from RC5 Fix 3** · Close the game and back up your installation. Extract the contents of the new **SDX-RC5-Fix4** folder into your current installation folder, alongside **Start.exe**. Keep **Local** in place. The next launch updates the version marker for a complete RC5 Fix 3 installation. This launcher update keeps that build’s game runtime and requires no rebuild.
+
+**Other versions** · For an older build on this track, back up your folder, extract as above, open **Setup.cmd**, leave the dump field empty and choose **Upgrade**. Use separate folders for the regular and wheel builds.
+
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC5-Fix4/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+
 ## RC5 Fix 3
 
 * **Input test** in Single Player. Press **T** or go to **Pit stop → Arcade settings → Input test**. Turn the wheel, press the pedals and try the mapped buttons. The bars and switch lights show the active driver's inputs without adding credits or shifting the car. **Esc** or **B** returns.
@@ -33,7 +43,7 @@ This kit opens at the live input preview for a fresh Thrustmaster T300RS setup m
 
 ## Wheel Test 09 · Compare wheel feedback from the pause menu
 
-Install **SDX-Portable-win64-0.8.0-rc5-fix3.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
+Install **SDX-Portable-win64-0.8.0-rc5-fix4.zip** in a fresh folder and keep 08 for comparison. Start with **Start.exe**, supply your own game files, then press **W** in the launcher. Centre the wheel, calibrate the axes and check the pedal meters with forces off. Press **F** to cycle Off, 5%, 10% and 20%. Save with **Enter**. Keep the driver at a low setting and begin at **5%** in the game. **F8** cuts game output for the session. Stop immediately if the wheel pulls away from centre.
 
 Open **Pause → Drivers & feedback → FFB method & setup**. Select a method and **Apply settings**. Back cancels edits on this page. With no saved method, recognised Logitech and Thrustmaster profiles start on **Enhanced**. Other profiles start on Classic. A saved method, including Classic, takes priority across the installation. Choosing a method leaves the launcher force limit unchanged.
 
@@ -199,7 +209,7 @@ This test is based on antonioneves69's PRs #2 and #3 at 88adf65. The new calibra
 2. Run **Start.exe**. Select your extracted `or2g`, `disk0` or `Jennifer` folder. Choose **Verify**. The expected file is `disk0\Jennifer\Jennifer_VGA`, SHA-256 `08f8c25f1cfa76f5b413d57eff5a2cb38e875f459ef2d99a6d3ed9a1628f3725`. Disc images, archives and other revisions are unsupported. Restore any named missing or modified file from the same revision.
 3. Pick your display, graphics profile, internal resolution and 60 or 120 Hz. Move a stick, press a trigger or use the arrow keys to check input. The guide tests up to two XInput controllers. The game uses SDL2.
 4. Choose **Build & install**. Allow several minutes. The kit downloads about 117 MB of pinned MSYS2 packages, verifies every archive and compiles locally. No admin rights or preinstalled compiler, CMake, Git or Python needed. Your dump stays on your computer. Temporary tools and generated files are removed after the build.
-5. Choose **Run benchmark** for an automatic Single Player drive, or **Save & play**. Future launches of **Start.exe** open Single Player and Split Screen from the same menu. Hold Shift while launching to reopen setup. You can also use **Setup.cmd**.
+5. Choose **Run benchmark** for an automatic Single Player drive, or **Save & play**. Future launches of **Start.exe** open Single Player and Split Screen from the same menu. Hold Shift when opening **Start.exe** directly to reopen setup. You can also use **Setup.cmd**.
 
 ## Requirements
 
