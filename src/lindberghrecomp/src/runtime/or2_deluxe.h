@@ -19,10 +19,100 @@ static float sceneNear(void){
 }
 #include "or2_coast.h"
 void or2_before_particles(void){
- /* Particle slot 4 is PcTireSmoke. The previous draw count tells us
-    when to split the lighting pass without a GPU readback. */
- if(!photoPass&&rd32(GVA(0x85bf030))&&(current.fx[0]||current.fx[1]||current.fx[8]||current.advanced[1]))
+ /* The draw counter is one frame late. Read the current live count
+    after particle simulation, before the first translucent draw. */
+ if(!photoPass&&rd32(GVA(0x85be980)+4*0x84+0x6c)&&
+    (current.fx[0]||current.fx[1]||current.fx[8]||current.advanced[0]||current.advanced[1]))
   coastDraw(1);
+}
+
+/* SDX submits pre-projected tyre quads. Retain the compatibility vertex
+   pipeline, fog-free colour modulation and the original depth test.
+   Fade only alpha where a billboard intersects solid geometry. */
+static GLuint tyreProgram(void){
+ static GLuint program;
+ static int tried;
+ if(tried)return program;
+ tried=1;
+ const char *src=
+  "#version 330 compatibility\n"
+  "uniform sampler2D sprite,opaqueZ;uniform float nearZ;"
+  "out vec4 colour;"
+  "void main(){"
+  " vec4 c=texture(sprite,gl_TexCoord[0].xy)*gl_Color;"
+  " float scene=texelFetch(opaqueZ,ivec2(gl_FragCoord.xy),0).r;"
+  " vec2 z=nearZ/max(vec2(.000001),1.+.00012*nearZ-vec2(scene,gl_FragCoord.z));"
+  " c.a*=smoothstep(0.,.60,z.x-z.y);colour=c;"
+  "}";
+ GLuint sh=glCreateShader(GL_FRAGMENT_SHADER);
+ if(!sh)return 0;
+ glShaderSource(sh,1,&src,NULL);glCompileShader(sh);
+ GLint ok=0;glGetShaderiv(sh,GL_COMPILE_STATUS,&ok);
+ if(ok){
+  program=glCreateProgram();
+  if(program){
+   glAttachShader(program,sh);glLinkProgram(program);
+   glGetProgramiv(program,GL_LINK_STATUS,&ok);
+   if(!ok){glDeleteProgram(program);program=0;}
+  }
+ }
+ glDeleteShader(sh);
+ if(!program)fprintf(stderr,"[tyres] soft intersections unavailable, using native smoke\n");
+ return program;
+}
+void or2_tyre_quad(unsigned pool,int begin){
+ static GLint oldTex,oldSampler;
+ static int bound;
+ static GLuint depth;
+ static int w,h;
+ if(pool!=GVA(0x85be980)+4*0x84)return;
+ if(!begin){
+  if(bound){
+   glUseProgram(0);glActiveTexture(GL_TEXTURE1);
+   glBindTexture(GL_TEXTURE_2D,oldTex);glBindSampler(1,oldSampler);
+   glActiveTexture(GL_TEXTURE0);bound=0;
+  }
+  return;
+ }
+ if(photoPass||!inRace())return;
+ extern GLuint or2_target;
+ GLint target,vp[4],unit,old;
+ glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&target);
+ glGetIntegerv(GL_VIEWPORT,vp);glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
+ glGetIntegerv(GL_CURRENT_PROGRAM,&old);
+ if(!target||target==or2_target||vp[0]||vp[1]||vp[2]!=or2_w||vp[3]!=or2_h||old||unit!=GL_TEXTURE0||
+    glIsEnabled(GL_FRAGMENT_PROGRAM_ARB)||!glIsEnabled(GL_DEPTH_TEST))return;
+ GLuint p=tyreProgram();
+ if(!p)return;
+ glActiveTexture(GL_TEXTURE1);glGetIntegerv(GL_TEXTURE_BINDING_2D,&oldTex);
+ glGetIntegeri_v(GL_SAMPLER_BINDING,1,&oldSampler);glBindSampler(1,0);
+ if(coastShaded(target)){
+  glBindTexture(GL_TEXTURE_2D,coast.tex[D_Z]);
+ }else{
+  /* Arcade Original has no lighting pass. Copy depth only on smoke frames. */
+  GLint read;
+  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);
+  GLint attachment=0;
+  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&attachment);
+  if(attachment==GL_NONE){
+   glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+   glBindSampler(1,oldSampler);glActiveTexture(GL_TEXTURE0);return;
+  }
+  if(!depth)glGenTextures(1,&depth);
+  glBindTexture(GL_TEXTURE_2D,depth);
+  if(w!=or2_w||h!=or2_h){
+   w=or2_w;h=or2_h;
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+   glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+   glCopyTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,0,0,w,h,0);
+  }else glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,w,h);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+ }
+ glActiveTexture(GL_TEXTURE0);glUseProgram(p);
+ glUniform1i(glGetUniformLocation(p,"opaqueZ"),1);
+ glUniform1f(glGetUniformLocation(p,"nearZ"),sceneNear());
+ bound=1;
 }
 static void creditInset(void);
 void or2_sprite(int enter){

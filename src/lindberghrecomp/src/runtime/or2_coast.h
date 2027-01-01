@@ -103,7 +103,9 @@ static void coastHistory(void){
 static int initSoftTiles(void);
 static int receiversStart(GLuint depth);
 static void receiversEnd(void);
+static GLuint tyreProgram(void);
 static void coastPrepare(void){
+ tyreProgram();
  dlInit();
  const int *opt=current.advanced;
  if(coast.status||!(current.fx[5]>=2||opt[0]||opt[1]||opt[2]||opt[3]))return;
@@ -151,7 +153,7 @@ static GLuint sceneDepth(void){
  }
  return name;
 }
-/* Depth describes the opaque scene. Apply occlusion and shadows before
+/* Depth describes the opaque scene. Apply reflections, occlusion and shadows before
    blending smoke, but still antialias and grade the complete image. */
 static GLuint shadedTarget;
 static unsigned shadedFrame=~0u;
@@ -204,7 +206,7 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
  int mapped=!shaded&&opt[1]&&sunMap.frame==g_frame&&sunMap.draws&&target==sunMap.target;
  glUniform4f(glGetUniformLocation(p,"light"),solids?0:a[4]*.083f*or2_sun,solids?0:a[6]*.09f*or2_bloom,solids?0:a[7],mapped?1.f:0.f);
  if(n==2&&mapped){glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,sunMap.tex);}
- glUniform4f(glGetUniformLocation(p,"advanced"),solids?0:opt[0]*.165f,mapped?1.f/sunMap.size:0,
+ glUniform4f(glGetUniformLocation(p,"advanced"),shaded?0:opt[0]*.165f,mapped?1.f/sunMap.size:0,
               .21f*opt[2]+.12f,coast.valid);
  glBegin(GL_QUADS);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(1,1);glVertex2f(-1,1);glEnd();
  return 1;
@@ -281,7 +283,9 @@ static void coastDraw(int solids){
  coastInit(or2_w,or2_h);if(coast.status<0)goto restore;
  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);glReadBuffer(GL_COLOR_ATTACHMENT0);
  coastBind(0,D_COLOR);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,or2_w,or2_h);
- coastDepth=(taa||dlActive())?sceneDepth():0;
+ /* The opaque lighting pass writes straight into the scene FBO. Even
+    in split-screen TAA it needs a detached depth copy, also reused by smoke. */
+ coastDepth=!solids&&(taa||dlActive())?sceneDepth():0;
  if(coastDepth){
   glGetIntegeri_v(GL_SAMPLER_BINDING,1,&sampler);
   glBindSampler(1,coastNearest);
