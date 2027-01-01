@@ -2,11 +2,21 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 20
+## RC6 · Windows x64
 
-This is an experimental Windows build. Use a new folder for the test. The portable kit requires your own SDX 1.003 files. The standalone FFB Lab runs without game data.
+**[Download the RC6 portable kit](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/download/v0.8.0-rc6/SDX-Portable-win64-0.8.0-rc6.zip)** · [Release notes and checksums](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/tag/v0.8.0-rc6)
 
-### What to compare in Wheel Test 20
+Extract the entire ZIP into a fresh folder, run **Start.exe** and select your own extracted SDX 1.003 files. Keep your previous installation for comparison. The portable kit includes the launcher, local build tools guide and FFB Lab. The separate FFB Lab download is only for testing a wheel without installing the game.
+
+Race solo or play local split screen, horizontal or vertical. Try a Versus Cup with two driver profiles, chase your ghost in Time Attack, or capture a favourite corner in Photo Mode. Graphics options include 4K, a 120 Hz presentation mode and adjustable temporal anti-aliasing. Performance depends on your hardware.
+
+### New in RC6
+
+* **Pause → Audio mixer → Crash volume** adjusts collision sounds from 0 to 200% in 5% steps. At 100% you hear the new mix. Set 0% to mute impacts while keeping the tyres, engine and music. The Effects fader still sets the overall effects level. Select **Apply settings** to save for both players.
+* **Arcade sound balance** puts the engine further forward. Switch to Classic or fine-tune music and engine separately. The music stream also has a fix for a periodic skip near course changes.
+* **Enhanced water** retains the original reflection colours. RC6 also includes the wheel and controller changes through Wheel Test 20.
+
+### Wheel support and tests
 
 Open **Pause → Force feedback**. Keep the same driver settings, car, steering range and Race strength for both runs. The two choices are **Original** and **Enhanced**. The hardware interface is selected separately by the game. Stop if the direction feels wrong or the wheel moves unexpectedly.
 
@@ -70,8 +80,8 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 ### One installation, one corner test
 
-1. Download **SDX-Portable-win64-0.8.0-rc5-wheel20.zip**. Skip the other files for driving. Keep your standard installation separate.
-2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-Wheel-20 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-Wheel-20 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
+1. Download **SDX-Portable-win64-0.8.0-rc6.zip**. Skip the other files for driving. Keep your standard installation separate.
+2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-RC6 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-RC6 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
 3. Secure the wheel, use low driver torque and keep the hardware stop within reach. Run **Start.exe**, press **W** and check steering and both pedals with game forces off. Follow calibration with Enter. On the preview screen use **F** to enable game FFB at **5%**, then **Enter** to save. On Fanatec CSL DD check the steering bar, switch with **Tab** if needed, and save once even with an existing profile.
 4. Start Single Player. Open **Pause → Force feedback** and choose **Enhanced**. Leave the mix at 100% and choose **Apply settings**.
 5. Drive a familiar bend, then try **Tyre feel → Medium** at the same speed. Stop if the wheel pulls the wrong way.
@@ -89,7 +99,7 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 * Choose **Apply settings** to save the mode and mix. **Esc** discards pending edits. Race strength saves independently. For a diagnostic pulse use **FFB Lab** with the game closed.
 * Detection favours a saved, verified wheel over USB order. A product name alone can suggest input calibration but cannot authorise forces. If a device is missing, press W, cycle devices with Tab and check wheel-check.txt.
 
-### Music, engine and water preview
+### Music, engine and water settings
 
 * **Pause → Audio mixer → Sound balance** offers **Arcade** (90% music and 135% engine) and **Classic** (100% each). Choose **Apply settings** to save. Arcade is the starting point for new profiles. Existing mixes keep their saved values. The preset changes only music and engine levels.
 * **Engine volume** runs from 0 to 200% in 5% steps. At 100% the engine keeps its original gain. Adjusting either fader independently can show **Custom**. Both seats share the mix in Split Screen.
@@ -117,11 +127,11 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
 
-**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-Wheel-20/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC6/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
 
 ## Standalone FFB Lab
 
-**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc5-wheel20.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
+**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc6.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
 
 ### First checks
 
@@ -168,7 +178,7 @@ The second binding, **Enter / A (View in race)**, confirms menu selections. Unas
 
 This experimental build includes the RC5 Fix 3 input monitor, calibration and offline setup. It adds a way to feel corner entry and the transition to a slide through the steering spring. It estimates grip from steering, speed and the car's slide angle. The arcade game does not supply individual tyre loads here.
 
-1. Extract **SDX-Portable-win64-0.8.0-rc5-wheel20.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
+1. Extract **SDX-Portable-win64-0.8.0-rc6.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
 2. Under **Pause → Force feedback** choose **Enhanced**, adjust **Tyre feel**, then choose **Apply settings**.
 3. Drive the same bend with **Off** and **Medium** at similar speed. Keep the car, force limit, boost, centring strength and method the same. Compare how the wheel loads up when turning in, how the resistance changes as the car slides and how it settles when you straighten out.
 
@@ -230,7 +240,7 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 
 If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical RS50, R12 and CRP disconnected.
 
-Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 20. Keep private paths, full logs, game files and `Local` off GitHub.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies RC6. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 

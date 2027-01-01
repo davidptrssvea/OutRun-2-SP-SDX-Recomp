@@ -1,4 +1,4 @@
-"""Exercise Wheel Test 20 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
+"""Exercise RC6 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
 Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
 No SDL library, game files, graphics driver or physical controller required.
 """

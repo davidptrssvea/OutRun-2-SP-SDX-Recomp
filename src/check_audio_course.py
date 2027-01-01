@@ -81,11 +81,15 @@ int main(void){
     for(int fx=0;fx<=100;fx++){
         float g[MIX_BUSES]={.90f,1.35f,fx*.01f,1,.6f,.7f,.8f};
         float orig[7];memcpy(orig,g,sizeof orig);
-        impact_levels(g);
-        assert(!memcmp(orig,g,sizeof orig));
-        assert(g[HIT_REBOUND]==g[2]*2.24f && g[HIT_CAR]==g[2]*1.585f && g[HIT_LAYER]==g[2]*1.259f);
+        for(int crash=0;crash<=200;crash+=5){
+            impact_levels(g,crash);
+            assert(!memcmp(orig,g,sizeof orig));
+            float level=g[2]*(crash*.01f);
+            assert(g[HIT_REBOUND]==level*2.24f && g[HIT_CAR]==level*1.585f && g[HIT_LAYER]==level*1.259f);
+            if(!crash||!fx)assert(!g[HIT_REBOUND]&&!g[HIT_CAR]&&!g[HIT_LAYER]);
+        }
     }
-    puts("PASS 2304 cue routes, 101 effect levels including mute and unchanged non-impact gains");
+    puts("PASS 2304 cue routes, 4141 crash and effects combinations including mute and unchanged non-impact gains");
     for(int motor=0;motor<=200;motor++)for(int bits=0;bits<8;bits++){
         int music=(bits&1)?100:0,fx=(bits&2)?85:0,voice=(bits&4)?95:0;
         ORSettings o={0};

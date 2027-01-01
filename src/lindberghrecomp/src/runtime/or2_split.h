@@ -26,6 +26,7 @@ typedef struct {
  Viewfinder request;
  volatile LONG syncChoice; /* zero until first Apply, then 1 off / 2 on */
  volatile LONG wheelControl,wheelMix;
+ volatile LONG crashVolume; /* valid after tuning is published */
 } LocalPair;
 static LocalPair *pair;
 int split_id,split_vertical,split_keyboard;

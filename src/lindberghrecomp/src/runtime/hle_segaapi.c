@@ -76,7 +76,7 @@ static float    g_io[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
 #ifdef HAVE_MIXER
 static SDL_mutex *g_lock;
 static SDL_atomic_t busGain[5],songActive;
-static SDL_atomic_t cueBus[32];
+static SDL_atomic_t cueBus[32],crashGain={100};
 enum { HIT_REBOUND=7, HIT_CAR, HIT_LAYER, MIX_BUSES };
 /* SDX 1.003 bank 1. CwReboundStatus shares cue 32 with car hits.
    The wall table layers material noise over the heavy impact.
@@ -89,11 +89,12 @@ static int cue_bus(unsigned bank,unsigned cue){
  }
  return ((bank>=3&&bank<=6)||bank==8)?3:2;
 }
-static void impact_levels(float *gain){
+static void impact_levels(float *gain,int percent){
+ float impact=gain[2]*(percent*.01f);
  /* +7, +4 and +2 dB before the existing master soft knee. */
- gain[HIT_REBOUND]=gain[2]*2.24f;
- gain[HIT_CAR]=gain[2]*1.585f;
- gain[HIT_LAYER]=gain[2]*1.259f;
+ gain[HIT_REBOUND]=impact*2.24f;
+ gain[HIT_CAR]=impact*1.585f;
+ gain[HIT_LAYER]=impact*1.259f;
 }
 /* SoundPlay selects one of 32 reusable cue players. Bank 3..6 and
    bank 8 are the five VOICE sheets of SDX 1.003. */
@@ -103,8 +104,9 @@ void or2_cue_bank(unsigned player,unsigned bank,unsigned cue){
   if(getenv("OR2_PROBE"))fprintf(stderr,"[cue] player %u bank %u owner %x cue %u\n",player,bank,rd32(GVA(0x085a56e0)+4*player),cue);
  }
 }
-void or2_mix_levels(int music,int engine,int fx,int voice,int skid){
- if(getenv("OR2_PROBE"))fprintf(stderr,"[mixer] music %d engine %d voices %d effects %d skid %d\n",music,engine,voice,fx,skid);
+void or2_mix_levels(int music,int engine,int fx,int voice,int skid,int crash){
+ SDL_AtomicSet(&crashGain,crash);
+ if(getenv("OR2_PROBE"))fprintf(stderr,"[mixer] music %d engine %d voices %d effects %d skid %d crash %d\n",music,engine,voice,fx,skid,crash);
  SDL_AtomicSet(&busGain[4],(fx*skid+50)/100);
  SDL_AtomicSet(&busGain[0],music);SDL_AtomicSet(&busGain[1],engine);SDL_AtomicSet(&busGain[2],fx);SDL_AtomicSet(&busGain[3],voice);
 }
@@ -280,7 +282,7 @@ static void mix(void *ud, Uint8 *stream, int len)
     static float crowd=1.f;
     crowd=crowdLevel(crowd,opening,frames);
     gain[6]=gain[2]*crowd;
-    impact_levels(gain);
+    impact_levels(gain,SDL_AtomicGet(&crashGain));
     radioMix(out,frames,gain[0]*.63f);
     if(!SDL_AtomicGet(&songActive))gain[0]=gain[2];
     else if(deck.wanted)gain[0]=0;

@@ -295,6 +295,8 @@ static void wtDrawHud(void){
  for(int i=0;i<WT_SAMPLES;i++)if(wtHistory(&t,i).limit)glRectf(i,-42,i+1,-39);
  glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glPopAttrib();glUseProgram(program);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb);
 }
+enum { MIX_MUSIC, MIX_ENGINE, MIX_VOICE, MIX_EFFECTS, MIX_CRASH, MIX_SKID,
+       MIX_STICK, MIX_RAMP, MIX_BALANCE, MIX_RESTORE, MIX_APPLY, MIX_ROWS };
 static int or_count(void){
  if(page==WHEEL_BASIC)return wtActions(NULL);
  if(page==WHEEL_RISK)return 2;
@@ -309,9 +311,9 @@ static int or_count(void){
  if(page==TIME_TRIAL)return 8;
  if(page==HOME)return (split_id?8:14)+canReturn+canRetry;
  if(page==KEYS&&!split_id)return OR_KEYS+2;
- const int rows[]={11,11,11,PAD_COUNT+4,2,2,12,4,4,9,10,7,16,7,5,8,0,6};return rows[page];
+ const int rows[]={11,11,11,PAD_COUNT+4,2,2,12,4,4,9,MIX_ROWS,7,16,7,5,8,0,6};return rows[page];
 }
-static int or_step(void){return page==WHEEL_BASIC?370/or_count():page==INPUT_TEST?37:page==INPUT_CAL?39:page==ARCADE?36:page==WHEEL_COMPARE?45:page==WHEEL_TUNE?40:page==WHEEL_GUIDE?47:page==WHEEL_GRAPH?47:page==WHEEL_LAB?23:page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?39:page==DETAIL?49:page==KEYS?(split_id?36:31):page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
+static int or_step(void){return page==WHEEL_BASIC?370/or_count():page==INPUT_TEST?37:page==INPUT_CAL?39:page==ARCADE?36:page==WHEEL_COMPARE?45:page==WHEEL_TUNE?40:page==WHEEL_GUIDE?47:page==WHEEL_GRAPH?47:page==WHEEL_LAB?23:page==TIME_TRIAL?32:split_id&&page==HOME?41:page==MIXER?35:page==DETAIL?49:page==KEYS?(split_id?36:31):page==PAD?29:page==COAST?26:page==VIDEO?35:page==PERFORMANCE?43:page==HOME?(or_count()==16?25:or_count()==15?27:or_count()==14?29:or_count()==13?31:or_count()==12?33:36):page>=ARCADE?55:page==FEEDBACK?33:72;}
 static int or_top(void){return page==WHEEL_BASIC?182:page==INPUT_TEST?506:page==INPUT_CAL?311: page==WHEEL_COMPARE?312:page==WHEEL_RISK?390:page==WHEEL_TUNE?220:page==WHEEL_GRAPH?447:page==WHEEL_GUIDE?(guide.step<3?482:398):page==WHEEL_LAB?197:page==FEEDBACK?158:page==TIME_TRIAL?296:page==PERFORMANCE?345:page==COAST?134:split_id&&page==HOME?182:page==RADIO?237:page==HOME?148:(page==QUIT_GAME||page==RELOAD)?208:page>=FEEDBACK?148:148;}
 static int or_hit(int x,int y,int *dir){
  int w,h;SDL_GetWindowSize(g_win.win,&w,&h);
@@ -406,7 +408,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  {L"Display profile",L"Intensity",L"Restore defaults",L"Apply settings"},
  {L"Select track",L"Jump to Custom Radio",L"Play & resume",L"Stop music & resume"},
  {L"Free play",L"Difficulty",L"Starting time",L"Cabinet region",L"Motion notice",L"15 continuous courses",L"Attract sound",L"Input test",L"Calibration settings",L"Restore defaults",L"Apply settings"},
- {L"Music",L"Engine volume",L"Voices",L"Effects",L"Tyre skid",L"Stick sensitivity",L"Keyboard steering",L"Sound balance",L"Restore defaults",L"Apply settings"},
+ {L"Music",L"Engine volume",L"Voices",L"Effects",L"Crash volume",L"Tyre skid",L"Stick sensitivity",L"Keyboard steering",L"Sound balance",L"Restore defaults",L"Apply settings"},
  {L"01    Best score",L"02    Runner-up",L"03    Third place",L"Runs started",L"Top speed",L"Distance driven",L"Back to pit stop"},
  {L"Graphics profile",L"Ambient occlusion  /  GTAO",L"Contact shadows",L"Enhanced car paint",L"Enhanced water",L"God rays",L"Anti-aliasing",L"Enhanced bloom",L"Color grading",L"Dynamic shadows",L"HD surface detail",L"Car shadow strength",L"Car shadow softness",L"Advanced graphics",L"Reset profile",L"Apply settings"}};
  if(!split_id&&page==HOME&&i==or_count()-3-canReturn)return L"Time Attack Deluxe";
@@ -467,11 +469,11 @@ static const wchar_t *or_label(int i,wchar_t *v){
   if(i==6)wcscpy(v,draft.attractAudio==2?L"On":draft.attractAudio?L"Off":L"Original");
  }
  if(page==MIXER){
-  if(i==7)wcscpy(v,draft.music==ARCADE_MUSIC&&draft.motor==ARCADE_ENGINE?L"Arcade":
+  if(i==MIX_BALANCE)wcscpy(v,draft.music==ARCADE_MUSIC&&draft.motor==ARCADE_ENGINE?L"Arcade":
                      draft.music==100&&draft.motor==100?L"Classic":L"Custom");
-  int value[]={draft.music,draft.motor,draft.voices,draft.effects,draft.skid,draft.sensitivity};
-  if(i<6)swprintf(v,64,L"%d%%",value[i]);
-  if(i==6){if(draft.ramp)swprintf(v,64,L"%d ms",(draft.ramp*1000+30)/60);else wcscpy(v,L"Instant");}
+  int value[]={draft.music,draft.motor,draft.voices,draft.effects,draft.crashVolume,draft.skid,draft.sensitivity};
+  if(i<MIX_RAMP)swprintf(v,64,L"%d%%",value[i]);
+  if(i==MIX_RAMP){if(draft.ramp)swprintf(v,64,L"%d ms",(draft.ramp*1000+30)/60);else wcscpy(v,L"Instant");}
  }
  if(page==RECORDS){
   if(i<3){if(book.best[i])swprintf(v,64,L"%07u",book.best[i]);else wcscpy(v,L"-------");}
@@ -741,7 +743,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  if(page==TUBE)pause_text(dc,hint,34,98,L"Applied on resume",ice);
  if(page==INPUT_TEST||page==INPUT_CAL)labDraw(dc,item,hint);
  if(page==ARCADE)pause_text(dc,hint,34,98,row==7?L"Live steering, pedals and switches":row==8?L"Preview and save input response":row==0||row==3?L"Restart for free play or region":row==4?L"BEFORE YOU START    /    Motion notice":row==5?L"Available at your next mode selection":row==6?L"Applies to the next attract sequence":L"Race settings apply next run",ice);
- if(page==MIXER)pause_text(dc,hint,34,98,row==7?L"Music and engine only":row==1?L"100% original  /  200% max":row==4?L"Tyre slip / Relative to Effects":row==6?L"Time to full steering lock":L"Applied on resume",ice);
+ if(page==MIXER)pause_text(dc,hint,34,98,row==MIX_BALANCE?L"Music and engine only":row==MIX_ENGINE?L"100% original  /  200% max":row==MIX_CRASH?L"Impacts / 0-200% of Effects":row==MIX_SKID?L"Tyre slip / Relative to Effects":row==MIX_RAMP?L"Time to full steering lock":L"Applied on resume",ice);
  if(page==RECORDS)pause_text(dc,hint,34,98,recordError?L"Cannot save local records":L"Local bests    /    All difficulties",recordError?gold:ice);
  if(split_id&&page==HOME){
    wcscpy(sub,L"Split screen   /   Both cars paused");

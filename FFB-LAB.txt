@@ -1,4 +1,4 @@
-SDX   /   WHEEL TEST 20                                  FFB LAB
+SDX   /   RC6                                            FFB LAB
 
 Windows x64. Extract the ZIP and open FFB-Lab.exe. No game required.
 Close the game and other wheel tools. The lab never changes game settings.

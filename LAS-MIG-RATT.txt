@@ -19,7 +19,7 @@ TEST I SEX STEG
    Start.exe → W. Kontrollera styrning och pedaler utan kraft.
    På CSL DD växlar Tab mellan enheterna. Spara rätt val med Enter.
 3. F slår av eller på FFB. När du aktiverar FFB börjar du på 5 %.
-   Spara med Enter. Kontrollera Wheel Test 20 i Local/runtime.log.
+   Spara med Enter. Kontrollera RC6 i Local/runtime.log.
 4. Kör Single Player. Öppna Paus → Force feedback och välj Enhanced.
    Prova Tyre feel → Medium och välj Apply settings.
 5. Testa en kurva. Vill du ha mer motstånd, höj Corner resistance
