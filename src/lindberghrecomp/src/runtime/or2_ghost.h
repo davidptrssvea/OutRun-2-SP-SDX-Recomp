@@ -123,6 +123,6 @@ static int taDrawGhost(void){
  taBody(alpha,taBest.info.table[0].car);
  glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();
  glPopAttrib();glActiveTexture(unit);glUseProgram(old);
- taFramesDrawn++;
+ if(!samplePass)taFramesDrawn++;
  return 1;
 }

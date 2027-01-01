@@ -27,7 +27,7 @@ static void flowReport(void){
    lastMids=midCount+1;
    static int previous=-1;
    if(previous!=(int)midCount||getenv("OR2_PROBE")){
-    fprintf(stderr,"[motion] requested 120, display %d Hz, generated %u intermediate frames in 120 race ticks\n",flow.hz,midCount);
+    fprintf(stderr,"[motion] requested 120, display %d Hz, %u %s in 120 race ticks\n",flow.hz,midCount,native120()?"geometry redraws":"interpolated frames");
     previous=midCount;
    }
    tickCount=midCount=0;
@@ -35,16 +35,17 @@ static void flowReport(void){
 }
 static const wchar_t *flowHint(void){
  if(!draft.refresh)return L"Arcade timing  /  60 Hz";
+ if(native120()&&dlActive())return L"DLAA active  /  Using 60 Hz";
  if(flow.ready<0||!GLEW_VERSION_4_3||flowNoOutput)return L"120 Hz unavailable  /  Using 60 Hz";
  if(flowRate()<119)return L"Set display to 120 Hz or higher";
  if(pair&&current.refresh&&inRace()&&flowWarm>=30&&
     (!pair->readyAt[0]||!pair->readyAt[1]))return L"Waiting for both views  /  Using 60 Hz";
  if(current.refresh&&inRace()&&lastMids){
    static wchar_t hint[90];
-   swprintf(hint,90,L"%d Hz display / %u of 120 ticks interpolated",flow.hz,lastMids-1);
+   swprintf(hint,90,native120()?L"%d Hz display / %u of 120 ticks redrawn":L"%d Hz display / %u of 120 ticks interpolated",flow.hz,lastMids-1);
    return hint;
  }
- return L"Experimental  /  60 Hz + motion";
+ return native120()?L"Experimental  /  60 Hz physics + 120 Hz 3D":L"Experimental  /  60 Hz + motion";
 }
 static const char *flowSearch=
 "uniform int level;\n"
@@ -153,6 +154,13 @@ static void flowInit(void){
  glGetIntegerv(GL_CURRENT_PROGRAM,&old);glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
  glActiveTexture(GL_TEXTURE0);glGetIntegerv(GL_TEXTURE_BINDING_2D,&texture);
  flow.w=or2_w;flow.h=or2_h;
+ if(native120()){
+  flow.mid=flowAlloc(or2_w,or2_h,GL_RGBA8,1);
+  glBindTexture(GL_TEXTURE_2D,texture);glActiveTexture(unit);
+  if(flow.mid&&GLEW_VERSION_4_5&&glProgramParameters4fvNV)flow.ready=1;
+  fprintf(stderr,"[native120] %dx%d monitor %d Hz ready %d\n",flow.w,flow.h,flow.hz,flow.ready);
+  return;
+ }
  flow.match=flowProgram(flowSearch);flow.resolve=flowProgram(flowBlend);
  glGenFramebuffers(1,&flow.fb);
  flow.mid=flowAlloc(or2_w,or2_h,GL_RGBA8,1);
@@ -170,13 +178,14 @@ static void flowInit(void){
  fprintf(stderr,"[motion] %dx%d monitor %d Hz ready %d GL %x\n",flow.w,flow.h,flow.hz,flow.ready,glGetError());
 }
 static GLuint flowDestination(void){
- return current.refresh&&flow.ready==1&&flow.hz>=119&&or2_resolved&&
+ return !native120()&&current.refresh&&flow.ready==1&&flow.hz>=119&&or2_resolved&&
         flow.w==or2_w&&flow.h==or2_h?flow.scene[flow.slot^1]:0;
 }
 static void flowCapture(GLuint target){
  flowInit();
  if(g_frame%60==0)flow.hz=flowRate();
  if(flow.ready!=1||flow.hz<119||!or2_resolved)return;
+ if(native120()){flow.prior=flow.captured;flow.captured=g_frame;return;}
  GLint read,unit,t;
  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);glActiveTexture(GL_TEXTURE0);

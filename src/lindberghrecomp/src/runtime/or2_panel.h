@@ -428,7 +428,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  }
  if(page==PERFORMANCE){
   const wchar_t *keys[]={L"Frame rate",L"V-Sync",L"Sample window",L"Reset benchmark",L"Apply settings"};
-  if(i==0)wcscpy(v,draft.refresh?L"120 Hz EXP":L"60 Hz");
+  if(i==0)wcscpy(v,draft.refresh?(native120()?L"120 Hz 3D":L"120 Hz EXP"):L"60 Hz");
   if(i==1)wcscpy(v,draft.vsync?L"On":L"Off");
   if(i==2)wcscpy(v,benchWindow==1?L"First 10 s":benchWindow==2?L"Last 10 s":L"Full run");
   return keys[i];
@@ -495,7 +495,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  }
  if(page==VIDEO){
   if(i==8)wcscpy(v,draft.vsync?L"On":L"Off");
-  if(i==7)wcscpy(v,draft.refresh?L"120 Hz  EXP":L"60 Hz");
+  if(i==7)wcscpy(v,draft.refresh?(native120()?L"120 Hz 3D":L"120 Hz  EXP"):L"60 Hz");
   if(i==6)wcscpy(v,draft.display==0?L"Borderless":draft.display==1?L"Windowed":L"Fullscreen");
   int w=widths[draft.resolution];
   if(i==0)swprintf(v,64,L"%d x %d",w,heights[draft.resolution]);

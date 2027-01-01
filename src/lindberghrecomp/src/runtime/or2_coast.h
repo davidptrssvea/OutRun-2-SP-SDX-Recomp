@@ -5,7 +5,7 @@
 #include "smaa/SearchTex.h"
 #include "smaa/shader.h"
 #include "coast_glsl.h"
-enum {D_COLOR,D_Z,D_AO,D_GLOW,D_SCENE,D_EDGES,D_WEIGHT,D_AREA,D_SEARCH,D_POINT,D_LIGHT,D_PREV,D_NEXT,D_COUNT};
+enum {D_COLOR,D_Z,D_AO,D_GLOW,D_SCENE,D_EDGES,D_WEIGHT,D_AREA,D_SEARCH,D_POINT,D_LIGHT,D_PREV,D_NEXT,D_MID,D_COUNT};
 static struct {GLuint program[10],tex[D_COUNT],fb;int w,h,status,aa,tw,th,valid,taa;unsigned history;} coast;
 static GLuint dualTemporal;
 static GLuint flowDestination(void);
@@ -94,6 +94,7 @@ static void coastHistory(void){
    glActiveTexture(GL_TEXTURE0);
    coastAlloc(D_PREV,or2_w,or2_h,GL_RGBA16F,GL_RGBA,NULL);
    coastAlloc(D_NEXT,or2_w,or2_h,GL_RGBA16F,GL_RGBA,NULL);
+   if(native120())coastAlloc(D_MID,or2_w,or2_h,GL_RGBA16F,GL_RGBA,NULL);
    coast.tw=or2_w;coast.th=or2_h;coast.taa=0;
   }
 }
@@ -241,8 +242,8 @@ static void flowReset(void);
 static void flowCapture(GLuint target);
 static int taDrawGhost(void);
 static void coastDraw(int solids){
- static unsigned last=~0u;
- if((last==g_frame&&!photoPass)||!inRace()||coast.status<0)return;
+ static unsigned stamps[2]={~0u,~0u};
+ if((stamps[samplePass]==g_frame&&!photoPass)||!inRace()||coast.status<0)return;
  GLint target,vp[4],read,old,unpack,unit,sampler=0;
  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&target);
  extern GLuint or2_target;
@@ -257,12 +258,12 @@ static void coastDraw(int solids){
  if(kind!=GL_TEXTURE||face)return;
  const int shaded=coastShaded(target);
  if(solids&&shaded)return;
- if(!solids)last=g_frame;
+ if(!solids)stamps[samplePass]=g_frame;
  motionCopy=0;
  dlInit();
  int *a=current.fx,*opt=current.advanced,taa=opt[2],aa=a[5]&&!taa;
  if(!(a[0]|a[1]|a[3]|a[4]|aa|a[6]|a[7]|a[8]|opt[0]|opt[1]|opt[3]|taa|current.detail[3]|(current.detail[5]&&!photoPass))){
-   taDrawGhost();if(current.refresh&&!photoPass)flowCapture(target);return;
+   taDrawGhost();if(current.refresh&&!photoPass&&!samplePass)flowCapture(target);return;
  }
  glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);glGetIntegerv(GL_CURRENT_PROGRAM,&old);
  glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
@@ -336,7 +337,7 @@ static void coastDraw(int solids){
     coastPass(5,-1,target,D_SCENE,D_WEIGHT,D_SEARCH))coast.aa=1;
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,target);
  if(taDrawGhost())motionCopy=0; /* include it in the optical half-step */
- if(current.refresh&&!photoPass)flowCapture(target);
+ if(current.refresh&&!photoPass&&!samplePass)flowCapture(target);
  if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[coast] f%u preset %d AA %d SSR %d map %d draws %u target %d/%d TAA %d history %d GL %x\n",g_frame,current.style,coast.aa,opt[0],sunMap.size,sunMap.draws,sunMap.target,target,taa,coast.valid,glGetError());
 restore:
  if(coastDepth){glBindSampler(1,sampler);coastDepth=0;}

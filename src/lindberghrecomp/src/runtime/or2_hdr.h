@@ -188,7 +188,7 @@ static int hdrCreate(HWND parent,int w,int h,int sdr){
  int native4K=split_id?(split_vertical?(w==1920&&h==2160):(w==3840&&h==1080)):
                        (w==3840&&h==2160);
  if(sdr&&current.refresh&&native4K){
-  sc.BufferCount=split_id?2:1;sc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
+  sc.BufferCount=(split_id||native120())?2:1;sc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
   if(SUCCEEDED(create(NULL,D3D_DRIVER_TYPE_HARDWARE,NULL,0,NULL,0,D3D11_SDK_VERSION,&sc,&hdr.swap,&hdr.dev,NULL,&hdr.ctx))){
    hdr.composed=1;
    if(getenv("OR2_PROBE"))fprintf(stderr,"[pace] composed SDR %dx%d seat %d\n",w,h,split_id);
@@ -234,7 +234,7 @@ static int hdrCreate(HWND parent,int w,int h,int sdr){
  /* DISCARD has a stable buffer 0. Render the whole surface on
     each lock and finishFull() before the next interop acquisition.
     If the driver rejects this target keep the shared texture path. */
- if(split_id&&hdr.composed){
+ if((split_id||native120())&&hdr.composed){
   hdr.obj=hdr.reg(hdr.dx,hdr.back,hdr.rb,GL_RENDERBUFFER,WGL_ACCESS_WRITE_DISCARD_NV);
   hdr.backDirect=!!hdr.obj;
   if(getenv("OR2_PROBE"))fprintf(stderr,"[pace] back direct %d\n",hdr.backDirect);
