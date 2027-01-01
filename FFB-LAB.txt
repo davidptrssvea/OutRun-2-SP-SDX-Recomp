@@ -1,4 +1,4 @@
-SDX   /   RC6                                            FFB LAB
+SDX   /   Wheel Test 21                                  FFB LAB
 
 Windows x64. Extract the ZIP and open FFB-Lab.exe. No game required.
 Close the game and other wheel tools. The lab never changes game settings.
@@ -9,6 +9,12 @@ within reach. Hold the rim firmly. Sudden motion can cause injury. Stop
 for unexpected movement. Release SPACE to stop early. F8 disables lab
 output until you quit. Driver effects may operate independently.
 Percentages are command limits. Actual torque depends on your base.
+
+TS-PC Racer
+    Experimental for Thrustmaster 044F:B689. Check the steering axis
+    without force first. Use the default X method at a low limit.
+    If no wheel appears, save the input report and check the USB ID.
+    No automatic pedal or button layout is assumed.
 
 T300RS
     After steering checks, click the method or a limit on the test screen.

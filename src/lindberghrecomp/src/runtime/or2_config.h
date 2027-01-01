@@ -22,7 +22,7 @@ static int wtMethodFor(int model,int method){
 static int wtNewMethod(int model){
  switch(model){
  case 25:case 27:case 29:case 920:case 923:case WT_DFGT:case WT_RS50:
- case 150:case 248:case 300:case WT_TMX:case WT_R3:return WT_ENHANCED;
+ case 150:case 248:case 300:case WT_TMX:case WT_TSPC:case WT_R3:return WT_ENHANCED;
  case WT_KD3:case WT_LINK:return WT_DIRECT;
  default:return WT_CLASSIC;
  }
@@ -89,7 +89,7 @@ static int wtMinimum(int model,WTControl p){
  /* Percent of the selected limit. No automatic boost on direct-drive hardware. */
  if(p.minimum)return (p.minimum-1)*5;
  if(model==29||model==920||model==923||model==25||model==27)return 15;
- return model==300||model==150||model==248?5:0;
+ return model==300||model==150||model==248||model==WT_TSPC?5:0;
 }
 typedef struct {
  int resolution,bloom,sun,aa,af,stick,dead;

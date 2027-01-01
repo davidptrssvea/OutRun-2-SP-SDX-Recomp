@@ -91,7 +91,7 @@ static void wtSpikeSetup(ORSettings *d){
  d->output=(WTControl){.method=WT_ENHANCED,.rotation=1,.centre=2,.boost=4,.curve=3,.damping=3,.stop=2};
 }
 /* Keep the action list stable during a visit, including a device loss. */
-enum {FF_MODE,FF_STRENGTH,FF_CENTRE,FF_CORNER,FF_ROAD,FF_TYRES,FF_DRIVER,FF_SPIKE,FF_RESET,FF_APPLY,FF_COUNT};
+enum {FF_MODE,FF_STRENGTH,FF_CENTRE,FF_CORNER,FF_ROAD,FF_TYRES,FF_IMPACT,FF_DRIVER,FF_SPIKE,FF_RESET,FF_APPLY,FF_COUNT};
 static int wtShowPreset,wtShowDriver;
 static int wtActions(int *items){
  int n=0;
@@ -203,6 +203,8 @@ static void wtTuneControl(int back,int select,int delta){
    wtSpikeDraft=0;
   }else if(action>=FF_CENTRE&&action<=FF_ROAD){
    int *v=&draft.trim[action-FF_CENTRE];*v=SDL_clamp(*v+d,-10,10);
+  }else if(action==FF_IMPACT){
+   draft.haptic[2]=SDL_clamp(draft.haptic[2]+d,0,10);
   }else if(action==FF_TYRES){
    draft.tyreFeel=SDL_clamp(draft.tyreFeel+d,0,4);
   }
@@ -329,7 +331,7 @@ static const wchar_t *wtMethodName(int i){
 static const wchar_t *or_label(int i,wchar_t *v){
  if(page==HOME&&wtActive&&i==canRetry+(split_id?3:4))return L"Force feedback";
  if(page==WHEEL_BASIC){
-  static const wchar_t *names[]={L"Mode",L"Race strength",L"Centring",L"Corner resistance",L"Road effects",L"Tyre feel",L"Driver change",L"Spike  /  MOZA R12",L"Reset mix",L"Apply settings"};
+  static const wchar_t *names[]={L"Mode",L"Race strength",L"Centring",L"Corner resistance",L"Road effects",L"Tyre feel",L"Collision force",L"Driver change",L"Spike  /  MOZA R12",L"Reset mix",L"Apply settings"};
   static const wchar_t *levels[]={L"Off",L"Light",L"Medium",L"Strong",L"Max"};
   int k=wtAction(i);
   if(k==FF_MODE)wcscpy(v,draft.wheel==FEEL_ORIGINAL?L"Original":L"Enhanced");
@@ -339,6 +341,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
    else if(!wheelReady(slot))wcscpy(v,L"Unavailable");
    else swprintf(v,64,L"%d%%",wtRaceCap(&wheels[slot]));
   }else if(k>=FF_CENTRE&&k<=FF_ROAD)swprintf(v,64,L"%d%%",100+10*draft.trim[k-FF_CENTRE]);
+  else if(k==FF_IMPACT)swprintf(v,64,L"%d%%",10*draft.haptic[2]);
   else if(k==FF_TYRES)wcscpy(v,levels[draft.tyreFeel]);
   else if(k==FF_DRIVER)wcscpy(v,draft.shared?L"One wheel":L"Automatic");
   else if(k==FF_SPIKE&&wtSpikeDraft)return L"Spike  /  R12 preset loaded";
@@ -574,7 +577,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
    pause_text(dc,hint,49,194,sub,ice);
  }
  if(page==WHEEL_BASIC){
-  const wchar_t *tips[]={L"Choose your driving feel",L"Total force during a race",L"Return to centre at low speed",L"Steering weight in bends",L"Kerbs and road texture",L"Grip and release in a slide",L"Taking turns at the wheel",L"Spike's steering preset",L"Restore the three mix sliders",L"Save and return to Pit stop"};
+  const wchar_t *tips[]={L"Choose your driving feel",L"Total force during a race",L"Return to centre at low speed",L"Steering weight in bends",L"Kerbs and road texture",L"Grip and release in a slide",L"Hits from cars and barriers",L"Taking turns at the wheel",L"Spike's steering preset",L"Restore the feedback mix",L"Save and return to Pit stop"};
   int k=wtAction(row),slot=pad_slot(driver_id());
   pause_text(dc,hint,34,98,tips[k],ice);
   const wchar_t *help=L"100% is the standard mix. Race strength caps the total.";
@@ -597,10 +600,11 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
     }
    }
   }
+  if(k==FF_IMPACT)help=L"Impact feedback on wheel and pad. Audio is separate.";
   if(k==FF_TYRES)help=L"Stronger feedback as the tyres approach the limit.";
   if(k==FF_DRIVER)help=L"Share one wheel or switch devices between drivers.";
   if(k==FF_SPIKE)help=wtSpikeDraft?L"Apply to save. Confirm 70% separately or stay low.":L"Use 180 degrees in Pit House. Enter loads the mix.";
-  if(k==FF_RESET)help=L"Restore centring, corner and road to 100%.";
+  if(k==FF_RESET)help=L"Restore steering, road and impact defaults.";
   if(k==FF_APPLY)help=L"Race strength saves immediately.";
   if(wtSaveFailed)help=L"Could not save strength. Check write access to Local.";
   pause_text(dc,hint,39,144,help,gold);

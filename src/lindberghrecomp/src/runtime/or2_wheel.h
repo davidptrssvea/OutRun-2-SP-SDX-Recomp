@@ -40,7 +40,7 @@ typedef struct {WTPoint sample[WT_SAMPLES];unsigned head,count;Uint32 stamp;} WT
 typedef struct {
  WTTrace trace;
  WTNative native;
- int waitingAxis;
+ int waitingAxis,linkLag;
  Uint32 mismatchAt,mismatchSample;
  WTFilter filter;
  WTControl control;
@@ -103,7 +103,7 @@ static int wheelUseX(int vid,int pid,int axes){
  int model=wtIdentify(vid,pid,NULL);
  return model==WT_KD3||(vid==0x346e&&pid==5&&model==WT_R3)||
         (vid==0x046d&&(model==920||model==923||model==WT_RS50))||
-        (vid==0x044f&&(model==300||model==248||model==150||model==WT_TMX));
+        (vid==0x044f&&(model==300||model==248||model==150||model==WT_TMX||model==WT_TSPC));
 }
 static int wheelReady(int slot){
  return wheels[slot].dev!=NULL||wheels[slot].native.effect!=NULL;
@@ -181,6 +181,7 @@ static void wheelOpenAs(int slot,WTControl output){
  if(w->model==WT_LINK&&(method!=WT_DIRECT||wt.gain!=5||wt.steer!=0||wt.right<=wt.left)){
   fprintf(stderr,"[wheel] Simucube Link requires Direct Drive method, verified X steering and 5%% limit\n");return;
  }
+ if(w->model==WT_TSPC)fprintf(stderr,"[wheel] TS-PC Racer %04x:%04x / calibrated inputs / SDL axes checked at open\n",vid,pid);
  if(w->model==WT_KD3||w->model==WT_LINK||w->model==WT_RS50||w->model==WT_R12||w->model==WT_R3){
   if(!wtCanForce(ix)){fprintf(stderr,"[wheel] ambiguous direct drive device\n");return;}
   fprintf(stderr,"[wheel] %s %04x:%04x / race boost %d%% / spring %d%% / damping %d%%\n",
@@ -344,7 +345,7 @@ static void wheelSet(Wheel *w,int i,const SDL_HapticEffect *e,int wanted){
     before expiry even when the driver cannot answer status queries. */
  int check=w->status&&!refresh&&(now-w->checked[i]>=25||
              (changed&&(w->model==920||w->model==923||w->model==300||w->model==248||
-                        w->model==150||w->model==WT_TMX)));
+                        w->model==150||w->model==WT_TMX||w->model==WT_TSPC)));
  if(!refresh&&!changed&&!check)return;
  int failed=changed&&SDL_HapticUpdateEffect(w->dev,w->id[i],(SDL_HapticEffect*)e)<0;
  int dropped=0;
@@ -425,7 +426,13 @@ static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling,i
      on disagreement. Only a running race may wait, at zero force, for
      a new matching sample. Never reacquire during this check. */
   int link=w->model==WT_LINK;
-  if(w->waitingAxis&&(!race||now-w->mismatchAt>=40||now-sample>=40)){
+  /* Link may publish X a few game frames ahead during a fast turn.
+     Extend only a same-side gap, never a zero read or reversal. Keep the
+     original deadline and sample-age requirement for all other cases. */
+  int sameSide=link&&axis*pos>0&&fabsf(axis)>.045f&&fabsf(pos)>.045f;
+  if(w->waitingAxis&&!sameSide)w->linkLag=0;
+  Uint32 deadline=w->linkLag?100:40;
+  if(w->waitingAxis&&(!race||now-w->mismatchAt>=deadline||now-sample>=40)){
    fprintf(stderr,"[wheel] DirectInput axis timeout X %+.3f SDL %+.3f age %u ms\n",axis,pos,now-sample);
    goto cut;
   }
@@ -440,7 +447,7 @@ static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling,i
     fprintf(stderr,"[wheel] DirectInput axis mismatch X %+.3f SDL %+.3f age %u ms, stopping output\n",axis,pos,now-sample);
     int centreRead=link&&fabsf(axis)<.01f&&fabsf(pos)>.045f;
     if(!race||(!w->native.running&&!centreRead)||now-sample>=40||!wtDIStop(&w->native))goto cut;
-    w->waitingAxis=1;w->mismatchAt=now;w->mismatchSample=sample;w->driver=0;
+    w->linkLag=sameSide;w->waitingAxis=1;w->mismatchAt=now;w->mismatchSample=sample;w->driver=0;
    }
    w->filter=(WTFilter){0};return 0;
   }
@@ -833,16 +840,19 @@ static float wtTrim(const WheelFrame *s,int i){
 }
 static float wtBaseBend(const WheelFrame *s){
  float load=wtEase(.015f,.18f,fabsf(s->steering))*unit(s->car.speed/80.f);
- float bend=wtTrim(s,1);
+ float bend=wtTrim(s,1),centre=wtTrim(s,0);
+ /* R3: hand the parking spring to the corner control as speed builds.
+    A low corner setting must not leave a second detent near straight. */
+ if(s->r3Load&&centre>bend)centre-=(centre-bend)*wtEase(10,80,s->car.speed);
  /* Extra corner weight is opt-in. Blend in earlier on shallow bends
     without raising road, impact, neutral or low-speed settings. */
  if(bend>1.f&&s->race&&!s->car.wall&&!s->car.crash&&
     !((s->car.left|s->car.right)&GROUND_OUT)){
   float early=wtEase(.015f,.105f,fabsf(s->steering))*wtEase(40.f,100.f,s->car.speed);
   float grip=1.f-wtEase(3.f,10.f,fabsf(s->car.slide));
-  return wtTrim(s,0)*(1-load)+load+(bend-1.f)*(load+grip*fmaxf(0,early-load));
+  return centre*(1-load)+load+(bend-1.f)*(load+grip*fmaxf(0,early-load));
  }
- return wtTrim(s,0)*(1-load)+bend*load;
+ return centre*(1-load)+bend*load;
 }
 /* The R3 gets more steering load on gripped tarmac, with a continuous
    handover to the normal drift spring. Do not scale impacts or the carrier. */
@@ -852,7 +862,7 @@ static float wtBend(const WheelFrame *s){
     ((s->car.left|s->car.right)&(GROUND_OUT|GROUND_KERB)))return base;
  float grip=1.f-wtEase(3,10,fabsf(s->car.slide));
  float load=wtEase(.015f,.105f,fabsf(s->steering))*wtEase(40,100,s->car.speed);
- return base*(1.f+.35f*load*grip*unit(wtTrim(s,1)));
+ return base*(1.f+.215f*load*grip*unit(wtTrim(s,1)));
 }
 /* A strong spring can use the whole output limit and hide or cancel a hit.
    Ease it off for a moment so the knock keeps its share of the limit.
@@ -984,7 +994,8 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  /* Keep the established tyre unloading, but retain nearly half the
     countersteer target at maximum release (previously one fifth).
     The transition no longer depends on crossing the steering dead zone. */
- if(f.tyre<0&&sliding>0){
+ /* R3 keeps the drift target. wtMix already unloads the tyre once. */
+ if(f.tyre<0&&sliding>0&&!s->r3Load){
   float release=unit(-f.tyre/.42f)*sliding;
   float driftPart=drift*.25f*sliding;
   float keep=1.f-release*driftPart/fmaxf(.001f,driftPart+steer*(.10f+.45f*powf(pace,.7f)));
@@ -1009,7 +1020,7 @@ static int wtR3Select(int model,int mode,int race,int source,int method){
 static WheelForces menuForces(const WheelFrame *s,Uint32 now){
  WheelForces f={0};
  float steer=share(s->force,defaults.force),master=share(s->vibration,defaults.vibration);
- f.spring=(s->r3Select?.24f:s->menu?.10f:.08f)*steer;f.saturation=f.spring*1.5f;f.damper=(s->menu?.03f:.02f)*steer;
+ f.spring=(s->r3Select?.32f:s->menu?.10f:.08f)*steer;f.saturation=f.spring*1.5f;f.damper=(s->menu?.03f:.02f)*steer;
  int moves=SDL_AtomicGet(&menuMoves),choices=SDL_AtomicGet(&menuChoices);
  if(moves!=feel.moves||choices!=feel.choices){
   feel.choice=choices!=feel.choices;feel.notchAt=now;
@@ -1059,13 +1070,13 @@ static int wheelStep(const WheelFrame *s,Uint32 now){
    if(s->contactSide&&(slot!=s->slot||now-s->contactAt>=120)){
     WheelFrame neutral=*s;neutral.contactSide=0;f=boardForces(&neutral,&b);
    }else f=boardForces(s,&b);
-   if(s->race&&wt.t300Arc&&wheels[slot].model==300&&s->force>0&&f.spring>0)
+   if(s->race&&wt.t300Arc&&wheels[slot].model==300&&s->force>0)
     f.assist=unit(share(s->force,defaults.force));
    /* Some selection pages publish no spring. Use the existing light
       menu force only for the active driver and never in a race. */
    if(wtNeedsMenuSpring(s->menu,s->race,slot==s->slot,s->method,s->force,f))
     f=menuForces(s,now);
-   if(s->method&&s->race&&b.page>=0&&b.page<12)wtYield(&f,fabsf(b.knock)*2.5f);
+   if(s->method&&s->race&&s->haptic[2]>0&&b.page>=0&&b.page<12)wtYield(&f,fabsf(b.knock)*2.5f);
   }
   else if(s->race){
    const WheelCar *c=&s->car;int seat=s->seat[slot];
