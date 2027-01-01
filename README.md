@@ -10,6 +10,12 @@ Extract the entire ZIP into a fresh folder, run **Start.exe** and select your ow
 
 Race solo or play local split screen, horizontal or vertical. Try a Versus Cup with two driver profiles, chase your ghost in Time Attack, or capture a favourite corner in Photo Mode. Graphics options include 4K, a 120 Hz presentation mode and adjustable temporal anti-aliasing. Performance depends on your hardware.
 
+### RC6 launcher update 1
+
+The start menu now has an optional **Support my work on Ko-fi** link. Press **F2** or click the cup to open [Ko-fi](https://ko-fi.com/sveakungen) in your browser. Support helps cover software subscriptions and development time. Gameplay, wheel support and audio are unchanged.
+
+Already on RC6? This update is optional. Close the game, back up your installation and copy the new SDX-RC6 folder contents beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose **Upgrade** to rebuild using your existing local game files. The installed version in Local/portable.version will be **0.8.0-rc6-launcher1**.
+
 ### New in RC6
 
 * **Pause → Audio mixer → Crash volume** adjusts collision sounds from 0 to 200% in 5% steps. At 100% you hear the new mix. Set 0% to mute impacts while keeping the tyres, engine and music. The Effects fader still sets the overall effects level. Select **Apply settings** to save for both players.
