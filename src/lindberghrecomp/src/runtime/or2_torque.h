@@ -21,7 +21,7 @@ static int wtCurveFor(int model){
  switch(model){
  case 25:case 27:case 29:case 920:case 923:case WT_DFGT:return 1;
  case 300:case 150:case 248:case WT_TMX:case WT_TSPC:return 2;
- case WT_LINK:case WT_R3:case 5:case 9:case WT_R12:case WT_RS50:case WT_KD3:case WT_FANATEC:return 3;
+ case WT_EVO_MAX:case WT_LINK:case WT_R3:case 5:case 9:case WT_R12:case WT_RS50:case WT_KD3:case WT_FANATEC:return 3;
  default:return 0;
  }
 }

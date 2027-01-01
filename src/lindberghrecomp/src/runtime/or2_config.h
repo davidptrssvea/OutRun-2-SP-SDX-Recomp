@@ -17,13 +17,13 @@ static WTControl wtForDisk(WTControl out){
  return out;
 }
 static int wtMethodFor(int model,int method){
- return model==WT_KD3||model==WT_LINK?WT_DIRECT:method;
+ return model==WT_KD3||wtLimitedX(model)?WT_DIRECT:method;
 }
 static int wtNewMethod(int model){
  switch(model){
  case 25:case 27:case 29:case 920:case 923:case WT_DFGT:case WT_RS50:
  case 150:case 248:case 300:case WT_TMX:case WT_TSPC:case WT_R3:return WT_ENHANCED;
- case WT_KD3:case WT_LINK:return WT_DIRECT;
+ case WT_KD3:case WT_LINK:case WT_EVO_MAX:return WT_DIRECT;
  default:return WT_CLASSIC;
  }
 }

@@ -20,7 +20,7 @@ typedef struct {
 static WTProfile wt;
 static char wtGuid[33];
 static int wtActive;
-enum { WT_GENERIC=1, WT_LINK=306, WT_R3=3, WT_R12=12, WT_RS50=50, WT_KD3=303, WT_FANATEC=820, WT_TMX=151, WT_DFGT=299, WT_TSPC=301 };
+enum { WT_GENERIC=1, WT_LINK=306, WT_R3=3, WT_R12=12, WT_RS50=50, WT_KD3=303, WT_FANATEC=820, WT_TMX=151, WT_DFGT=299, WT_TSPC=301, WT_EVO_MAX=501 };
 static const struct WTDefault {int model; const char *name; int dead,pedal,spring,damper;} wtPresets[]={
  {WT_LINK,"Simucube Link / SC3",1,3,50,45},{WT_GENERIC,"Universal",3,5,70,60},{29,"Logitech G29",2,4,100,100},{920,"Logitech G920",2,4,100,100},
  {923,"Logitech G923",2,4,95,90},{25,"Logitech G25",3,5,100,85},{27,"Logitech G27",3,5,100,85},
@@ -29,12 +29,15 @@ static const struct WTDefault {int model; const char *name; int dead,pedal,sprin
  {WT_R3,"MOZA R3",1,3,75,65},{5,"MOZA R5",1,3,70,60},{9,"MOZA R9",1,3,60,55},
  {WT_R12,"MOZA R12",1,3,55,50},{WT_RS50,"Logitech RS50",1,3,65,55},
  {WT_FANATEC,"Fanatec CSL DD / GT DD Pro",1,3,65,60},{WT_KD3,"VelocityOne Race KD3",1,4,75,70},
- {WT_TSPC,"Thrustmaster TS-PC Racer",1,4,85,80}
+ {WT_TSPC,"Thrustmaster TS-PC Racer",1,4,85,80},
+ {WT_EVO_MAX,"SIMAGIC Alpha EVO Max",1,3,50,45}
 };
 static const struct WTDefault *wtPreset(int model){
  for(unsigned i=0;i<sizeof wtPresets/sizeof *wtPresets;i++)if(wtPresets[i].model==model)return &wtPresets[i];
  return wtPresets;
 }
+/* These profiles require calibrated native X and a fixed opt-in game limit. */
+static int wtLimitedX(int model){return model==WT_LINK||model==WT_EVO_MAX;}
 static void wtDefaults(WTProfile *p,int model){
  const struct WTDefault *m=wtPreset(model);
  p->t300Arc=0;p->range=100;p->steerDead=m->dead;p->pedalDead=m->pedal;p->spring=m->spring;p->damper=m->damper;p->gain=0;
@@ -67,6 +70,7 @@ static int wtIdentify(int vid,int pid,const char *name){
  char id[256];wtNameKey(id,sizeof id,name);
  if(strstr(id,"buttonbox")||strstr(id,"buttonpanel")||strstr(id,"racingadapter")||strstr(id,"dashboard"))return 0;
  if(strstr(id,"pedal")||strstr(id,"shifter")||strstr(id,"handbrake")||strstr(id,"gearshift"))return 0;
+ if(vid==0x3670)return pid==0x0501?WT_EVO_MAX:0;
  /* USB Link can be a hub for accessories. This ID alone never enables output. */
  if(vid==0x16d0&&pid==0x0d66)return WT_LINK;
  /* Native KD3, separate from VelocityOne Race 7077. */
@@ -130,7 +134,7 @@ static int wtIdentify(int vid,int pid,const char *name){
 static int wtOutputModel(int vid,int pid,const char *name){
  int model=wtIdentify(vid,pid,name);
  if(model==WT_KD3)return vid==0x10f5&&pid==0x7130?WT_KD3:0;
- if(model==WT_LINK)return 0; /* requires a live haptic check */
+ if(wtLimitedX(model))return 0; /* needs live device checks below */
  if(model==WT_R3)return vid==0x346e&&pid==5?model:0;
  if(model==WT_RS50)return vid==0x046d&&(pid==0xc276||pid==0xc272)?model:0;
  if(model==WT_R12)return vid==0x346e&&(pid==6||pid==0x16||pid==0x1c)?model:0;
@@ -153,6 +157,15 @@ static int wtDeviceModel(int ix,int output){
  if(ix<0||ix>=SDL_NumJoysticks())return 0;
  int v=SDL_JoystickGetDeviceVendor(ix),p=SDL_JoystickGetDeviceProduct(ix);
  const char *name=SDL_JoystickNameForIndex(ix);
+ if(v==0x3670&&p==0x0501){
+   /* #26: the base has a separate USB pedal set. Never infer output
+      from a vendor, product string or an accessory alone. */
+   if(wtIdentify(v,p,name)!=WT_EVO_MAX)return 0;
+   SDL_Joystick *js=SDL_JoystickOpen(ix);if(!js)return 0;
+   int match=SDL_JoystickNumAxes(js)==7&&SDL_JoystickNumButtons(js)==216;
+   SDL_JoystickClose(js);
+   return match?WT_EVO_MAX:0;
+ }
  if(v==0x16d0&&p==0x0d66){
    int id=wtIdentify(v,p,name);
    if(id!=WT_LINK)return 0;
@@ -257,10 +270,10 @@ enum { WT_FORCE_OK, WT_UNVERIFIED, WT_DUPLICATE };
 static int wtForceCheck(int ix){
  if(!wtDeviceModel(ix,1))return WT_UNVERIFIED;
  char guid[33];wtDeviceGuid(ix,guid);
- int link=wtModel(ix)==WT_LINK,kd3=wtModel(ix)==WT_KD3;
+ int model=wtModel(ix),link=model==WT_LINK,kd3=model==WT_KD3;
  int r3=SDL_JoystickGetDeviceVendor(ix)==0x346e&&SDL_JoystickGetDeviceProduct(ix)==5;
  for(int j=0;j<SDL_NumJoysticks();j++)if(j!=ix&&!wtSibling(ix,j)){
-   if(wtMatch(j,guid)||(SDL_JoystickGetDeviceVendor(ix)==0xeb7&&SDL_JoystickGetDeviceProduct(ix)==0x20&&
+   if((model==WT_EVO_MAX&&SDL_JoystickGetDeviceVendor(j)==0x3670&&SDL_JoystickGetDeviceProduct(j)==0x0501)||wtMatch(j,guid)||(SDL_JoystickGetDeviceVendor(ix)==0xeb7&&SDL_JoystickGetDeviceProduct(ix)==0x20&&
       SDL_JoystickGetDeviceVendor(j)==0xeb7&&SDL_JoystickGetDeviceProduct(j)==0x20)||(kd3&&SDL_JoystickGetDeviceVendor(j)==0x10f5&&SDL_JoystickGetDeviceProduct(j)==0x7130)||(link&&SDL_JoystickGetDeviceVendor(j)==0x16d0&&SDL_JoystickGetDeviceProduct(j)==0x0d66)||(r3&&SDL_JoystickGetDeviceVendor(j)==0x346e&&SDL_JoystickGetDeviceProduct(j)==5))
     return WT_DUPLICATE;
  }
@@ -577,7 +590,7 @@ static int wtInstall(const char *g,const WTProfile *p){
  /* Several entries and none chosen yet: steer, but send no forces. */
  if(!wtChosenEntry(selected))wt.gain=0;
  if(wtModel(selected)==WT_KD3&&(wt.steer!=0||wt.right<=wt.left))wt.gain=0;
- if(wtModel(selected)==WT_LINK&&(wt.gain!=5||wt.steer!=0||wt.right<=wt.left))wt.gain=0;
+ if(wtLimitedX(wtModel(selected))&&(wt.gain!=5||wt.steer!=0||wt.right<=wt.left))wt.gain=0;
  memcpy(wtGuid,g,33);wtActive=1;return 1;
 }
 static int wtIndex(int ix){
@@ -758,7 +771,7 @@ static int wtGateStep(WTGate *s,int engaged,int gear,int active,unsigned tick,in
    files. Bind to the profile selected at launch, even if Setup runs again. */
 static int wtProfileSlot=-1;
 static int wtRacePath(char path[MAX_PATH],int model){
- if(!wtActive||(unsigned)wtProfileSlot>=WT_SLOTS||model<=WT_GENERIC||model==WT_LINK||
+ if(!wtActive||(unsigned)wtProfileSlot>=WT_SLOTS||model<=WT_GENERIC||wtLimitedX(model)||
     !wtPath(path,wtGuid))return 0;
  sprintf(strrchr(path,'.'),".race%d",wtProfileSlot+1);
  return 1;

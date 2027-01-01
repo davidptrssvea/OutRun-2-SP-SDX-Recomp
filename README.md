@@ -9,7 +9,9 @@ Download **SDX-Portable-win64-0.8.0-rc8.zip** to play. See [First drive](#first-
 * **120 Hz 3D** draws an extra 3D view between arcade ticks in Single Player and both Split Screen layouts. Physics and input stay at 60 Hz. Select 120 Hz 3D and TAA or SMAA on a compatible display. Active DLAA stays at 60 Hz. [How it works](NATIVE120.md)
 * **Tyre smoke** fades at road intersections. Opaque lighting and shadows run before the smoke blends into the scene.
 * **Verify** can restore shader line endings in the installation copy when the result matches the original checksum exactly.
-* **Wheel Test 21** adds TS-PC Racer support and changes for Simucube Link, MOZA R3 and T300RS. The wheel log retains the Wheel Test 21 identifier.
+* **Wheel Test 21** adds TS-PC Racer support and changes for Simucube Link, MOZA R3 and T300RS. RC8 reports include both Wheel Test 21 and 0.8.0-rc8.
+* **SIMAGIC Alpha EVO Max** has an experimental profile for USB 3670:0501 with 7 axes and 216 buttons reported. Run Scan-Inputs.cmd first. Verify steering on axis 0, select the base in W and bind separate pedals manually. The Lab is limited to 2% and the game to 5% after explicit activation. Only a verified DirectInput X actuator can receive commands. Physical feedback still needs confirmation.
+* **Fanatec CSL DD** in Enhanced mode retains the initial loss of grip with Tyre feel enabled and restores the Off setting's counter-steer pull during a sustained drift. Slow, intermittent contact along one wall is grouped across short gaps. Original keeps the board's impact strength.
 
 ### RC8 controls and presentation
 
@@ -273,7 +275,7 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 
 If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical RS50, R12 and CRP disconnected.
 
-Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 21. Keep private paths, full logs, game files and `Local` off GitHub.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 21 and 0.8.0-rc8. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 

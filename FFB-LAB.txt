@@ -1,4 +1,4 @@
-SDX   /   Wheel Test 21                                  FFB LAB
+SDX   /   Wheel Test 21 / RC8                            FFB LAB
 
 Windows x64. Extract the ZIP and open FFB-Lab.exe. No game required.
 Close the game and other wheel tools. The lab never changes game settings.
@@ -9,6 +9,15 @@ within reach. Hold the rim firmly. Sudden motion can cause injury. Stop
 for unexpected movement. Release SPACE to stop early. F8 disables lab
 output until you quit. Driver effects may operate independently.
 Percentages are command limits. Actual torque depends on your base.
+
+SIMAGIC Alpha EVO Max (experimental)
+    Profile 501 requires 3670:0501 with 7 axes and 216 buttons.
+    Use Scan-Inputs.cmd first. Verify steering on axis 0. Pedals and
+    other USB accessories stay separate. Save the report with S.
+    The Lab uses DirectInput X only, fixed at 2% with no quick boost.
+    The game starts with output off on a new profile. After calibration,
+    F in the launcher toggles a fixed 5% command limit for this base.
+    If X cannot be verified, save the error report and leave forces off.
 
 TS-PC Racer
     Experimental for Thrustmaster 044F:B689. Check the steering axis

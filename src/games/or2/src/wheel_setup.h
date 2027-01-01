@@ -16,7 +16,7 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 21 / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 21 / 0.8.0-rc8 / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
@@ -128,13 +128,14 @@ static void wtProfiles(WTDraft drafts[WT_SLOTS],WTDraft *d,const char *g,int n,i
    if(!(v->saved&(1<<a)))wtSeedButtons(&v->p,ix);
    if(pedal>=0&&!(v->saved&(1<<a)))wtDeviceGuid(pedal,v->p.pedals);
   }
-  if(v->noForce||(model==WT_KD3&&(v->p.steer!=0||v->p.right<=v->p.left))||(model==WT_LINK&&(v->p.gain!=5||v->p.steer!=0||v->p.right<=v->p.left)))v->p.gain=0;
+  if(v->noForce||(model==WT_KD3&&(v->p.steer!=0||v->p.right<=v->p.left))||(wtLimitedX(model)&&(v->p.gain!=5||v->p.steer!=0||v->p.right<=v->p.left)))v->p.gain=0;
  }
  wtT300Preview(&drafts[0],g,ix);
  *d=drafts[d->slot];
 }
 static const wchar_t *wtBlocked(const WTDraft *d){
  if(d->noForce==WT_DUPLICATE)return L"Duplicate ID. Disconnect the duplicate and rescan.";
+ if(d->model==WT_EVO_MAX)return L"EVO Max needs steering on X. Calibrate left, then right.";
  if(d->model==WT_LINK)return L"Link input only. Check haptic support and steering X.";
  if(d->model==WT_RS50)return L"RS50: use native PC mode and rescan.";
  return L"USB ID not verified. Check PC mode and Wheel-check.txt.";
@@ -148,10 +149,10 @@ static void wtCycleOutput(WTDraft *d){
  if(d->model==WT_KD3&&(d->p.steer!=0||d->p.left>=d->p.right)){
   d->p.gain=0;d->notice=L"KD3 needs X steering. Calibrate left, then right.";return;
  }
- if(d->model==WT_LINK){
+ if(wtLimitedX(d->model)){
   if(d->p.steer!=0||d->p.left>=d->p.right){d->p.gain=0;d->notice=wtBlocked(d);return;}
   d->p.gain=d->p.gain?0:5;
-  d->notice=d->p.gain?L"Keep Tuner in Safe mode. Limit 5%.":NULL;
+  d->notice=!d->p.gain?NULL:d->model==WT_EVO_MAX?L"Experimental X only. Limit 5%.":L"Keep Tuner in Safe mode. Limit 5%.";
   return;
  }
  d->p.gain=d->p.gain?0:5;
@@ -488,6 +489,7 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
     swprintf(s,128,L"X   Button box     V   Bind    /    %ls",*p->box?d->boxName:L"Off");
     fit(dc,86,483,18,492,WHITE,s);
     fit(dc,86,518,17,492,WHITE,d->noForce?wtBlocked(d):
+       d->model==WT_EVO_MAX?L"EVO Max: DirectInput X. F toggles 5%.":
        d->model==WT_LINK?L"Link: Safe mode only. F toggles 5%.":
        p->gain?L"Pause > Force feedback to adjust. F8 stops FFB.":L"Press F for 5% game FFB. Enter saves.");
    }else{

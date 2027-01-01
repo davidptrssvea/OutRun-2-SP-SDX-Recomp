@@ -1239,6 +1239,56 @@ static void wtRestart(const char *scenario){
  assert(!wtOffer(0,0));
  printf("PASS WT16 R12 across processes / %s / active %d%% / remembered 70%%\n",scenario,wtRaceCap(w));
 }
+static void rc8WheelTests(void){
+ assert(wtDIPairModel(0x3670,0x501)&&!wtDIPairModel(0x3670,0x502));
+ assert(wtIdentify(0x3670,0x501,NULL)==WT_EVO_MAX&&!wtOutputModel(0x3670,0x501,NULL));
+ assert(!wtIdentify(0x3670,0x502,"Alpha EVO Max")&&wtNewMethod(WT_EVO_MAX)==WT_DIRECT);
+ assert(wtMethodFor(WT_EVO_MAX,WT_CLASSIC)==WT_DIRECT&&wtCurveFor(WT_EVO_MAX)==3);
+ Wheel *w=native(1);w->model=WT_EVO_MAX;w->raceLimit=100;wt.gain=5;
+ assert(wtRaceCap(w)==5);wt.gain=20;assert(!wtRaceCap(w));wt.gain=5;
+ axisValue=0;
+ assert(wtNativeSend(w,.2f,1100,0,5,1,1100)&&abs(written)==500);
+ assert(!wtNativeSend(w,.2f,1200,0,20,1,1200)&&!written);
+ for(int dir=-1;dir<=1;dir+=2){
+  float v[3]={0};WTWall a={0};
+  for(int i=0;i<2400;i++)wtWallStep(&a,1,i%55==10,dir+1,v,20);
+  assert(a.hits==1);
+  wtWallStep(&a,1,1,1-dir,v,20);assert(a.hits==2);
+  for(int i=0;i<10;i++)wtWallStep(&a,1,0,1-dir,v,20);
+  v[0]=.05f;wtWallStep(&a,1,1,1-dir,v,20);assert(a.hits==3);
+  for(int i=0;i<75;i++)wtWallStep(&a,1,0,1-dir,v,20);
+  wtWallStep(&a,1,1,1-dir,v,20);assert(a.hits==4);
+  for(int trim=-10;trim<=0;trim+=5)for(int slide=10;slide<=40;slide+=30){
+   float base=0;
+   for(int level=0;level<=5;level++){
+    /* Last pass replays the previous generic response for comparison. */
+    WheelFrame s={.race=1,.force=10,.vibration=5,.haptic={7,6,9,5,0},.method=WT_ENHANCED,
+     .tyreFeel=level==5?3:level,.cslDrift=level!=5,.trim={trim},.steering=slide==10?dir*.12f:0,
+     .car={.speed=170,.left=0x400,.right=0x400,.slide=dir*slide}};
+    memset(&feel,0,sizeof feel);feel.slide=feel.lastSlide=s.car.slide;
+    wtDefaults(&wt,WT_FANATEC);wt.gain=5;WTFilter f={0};WTMix r={0};
+    WTControl o={.method=WT_ENHANCED,.rotation=270,.returnGain=0};
+    for(int j=0;j<200;j++){
+     WheelForces in=raceForces(&s,1000+5*j,.005f,NULL);in.race=1;
+     r=wtMix(&f,WT_FANATEC,o,&in,s.steering,1000+5*j,1000+5*j,wheelTune(WT_FANATEC,0),1.f,0);
+     assert(isfinite(r.axis)&&fabsf(r.axis)+r.wave<=1.00001f);
+    }
+    if(!level)base=fabsf(r.centering);
+    if(level==5&&slide==40){
+     if(trim>-10)assert(fabsf(r.centering)<base);
+     if(dir==1)printf("Previous Strong at 40 deg, centre %d%%: %.4f\n",100+10*trim,fabsf(r.centering));
+     continue;
+    }
+    if(slide==40){
+     assert(fabsf(fabsf(r.centering)-base)<.00001f);
+     if(trim==-10)assert(!base);else assert(r.centering*dir<0);
+     if(dir==1&&level==3)printf("CSL DD at 40 deg, centre %d%%: Off %.4f Strong %.4f\n",100+10*trim,base,fabsf(r.centering));
+    }else if(level)assert(fabsf(r.centering)<base);
+   }
+  }
+ }
+ puts("PASS RC8 EVO game limits, 40 s intermittent scrape, recontacts, CSL DD breakaway and drift");
+}
 static void wt21Tests(void){
  assert(wtOutputModel(0x044f,0xb689,NULL)==WT_TSPC);
  assert(!wtOutputModel(0x044f,0xb689,"TS-PC shifter")&&!wtOutputModel(0x044f,0xb65d,"TS-PC Racer"));
@@ -1421,7 +1471,7 @@ int main(int argc,char **argv){
     wt16Tests();tyreTests();boostTests();directDriveTests();softwareTests();centringTests();kerbTests();comparisonTests();
     outputTests();
     playback();
-    wt20Tests();wt21Tests();
+    wt20Tests();wt21Tests();rc8WheelTests();
     int models[]={300,29,920,923,WT_R12,WT_RS50,WT_R3,WT_TSPC},gains[]={0,5,10,20};
     int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
     assert(wtIdentify(0x044f,0xb66e,NULL)==300);

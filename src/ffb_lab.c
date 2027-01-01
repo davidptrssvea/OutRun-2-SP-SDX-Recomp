@@ -41,7 +41,7 @@ static Uint32 stableAt,lastSample;
 static float anchor;
 static unsigned attempts;
 static int defaultMethod(int m){
- return m==WT_KD3||m==WT_LINK||m==WT_R3?NATIVE:X_AXIS;
+ return m==WT_KD3||wtLimitedX(m)||m==WT_R3?NATIVE:X_AXIS;
 }
 static size_t used;
 static int scanOnly,axisSeen,axisLo[16],axisHi[16],lastButton;
@@ -79,7 +79,7 @@ static void saveReport(void){
   swprintf(base,80,scanOnly?L"FFB-input-%03d.txt":L"FFB-report-%03d.txt",i);
   HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
   if(f==INVALID_HANDLE_VALUE){if(GetLastError()==ERROR_FILE_EXISTS)continue;return;}
-  const char header[]="SDX Wheel Test 21 / FFB Lab / driver status is not a torque measurement\r\n";
+  const char header[]="SDX Wheel Test 21 / FFB Lab / 0.8.0-rc8 / driver status is not a torque measurement\r\n";
   char summary[160];
   int len=snprintf(summary,sizeof summary,"Session / %u attempts / %s / review before sharing\r\n",attempts,historyWrapped?"oldest entries omitted":"full history");
   DWORD w;int ok=WriteFile(f,header,sizeof header-1,&w,NULL)&&w==sizeof header-1&&
@@ -157,7 +157,7 @@ static float demand(int spring,Uint32 age,float x,int cap){
  return -strength*ramp*fmaxf(-1.f,fminf(1.f,x*7.f));
 }
 static int canQuickPulse(void){
- return !scanOnly&&model>WT_GENERIC&&stage==4&&!kind&&!failed&&!cut&&!active&&!options&&
+ return !scanOnly&&model!=WT_EVO_MAX&&model>WT_GENERIC&&stage==4&&!kind&&!failed&&!cut&&!active&&!options&&
         (!pulseOnce||pulseOnce==15||pulseOnce==20)&&
         (model!=WT_LINK||(method==NATIVE&&limit==2))&&(model!=WT_KD3||method==NATIVE);
 }
@@ -232,6 +232,10 @@ static void choose(int next){
   int v=SDL_JoystickGetDeviceVendor(i),p=SDL_JoystickGetDeviceProduct(i);
   int id=safeId(v,p,SDL_JoystickNameForIndex(i));
   if(!id&&v==0x346e&&p==5&&wtDeviceModel(i,1)==WT_R3)id=WT_R3;
+  if(!scanOnly&&v==0x3670&&p==0x0501){
+   id=wtDeviceModel(i,1);
+   if(!id){record("EVO Max 3670:0501 / expected 7 axes and 216 buttons");continue;}
+  }
   if(!scanOnly&&v==0x16d0&&p==0x0d66){
    id=wtDeviceModel(i,1);
    if(!id){record("Link 16d0:0d66 / no verified haptic steering interface");continue;}
@@ -249,6 +253,7 @@ static void choose(int next){
   record("selected %04x:%04x %s / %d axes / %d buttons",v,p,wtPreset(model)->name,SDL_JoystickNumAxes(js),SDL_JoystickNumButtons(js));
   if(scanOnly){note("Input only. Turn the wheel and press both pedals, then S.");break;}
   if(id==WT_KD3){method=NATIVE;limit=2;note("KD3: DirectInput only. Check steering X before testing.");}
+  else if(id==WT_EVO_MAX){method=NATIVE;limit=2;customPulse=1;note("EVO Max: experimental X only. Fixed 2% test.");}
   else if(id==WT_LINK){method=NATIVE;limit=2;note("Link: verify X. DirectInput only.");}
   else if(entries>1){
    record("entry %d / one USB wheel with %d controller entries",i,entries);
@@ -261,7 +266,7 @@ static void choose(int next){
 static int connectOutput(void){
  if((pulseOnce&&!canQuickPulse())||scanOnly||proposed||!validLabLimit(limit)||(limit>5&&model<=WT_GENERIC))return 0;
  if((model==WT_KD3||(vid==0x10f5&&pid==0x7130))&&method!=NATIVE)return 0;
- if(model==WT_LINK&&(method!=NATIVE||limit!=2))return 0;
+ if(wtLimitedX(model)&&(method!=NATIVE||limit!=2))return 0;
  if(method==NATIVE){
   if(!wtDIOpen(&native,hwnd,vid,pid,SDL_JoystickPath(js)))return 0;
   record("DirectInput dynamic %d / renewal %lu ms",native.continuous,native.renewMs);
@@ -288,7 +293,7 @@ static void expirePulse(void){
 }
 static void begin(void){
  if(scanOnly||options||active||failed||proposed||stage!=4||!held||!focused()||!(GetAsyncKeyState(VK_SPACE)&0x8000))return;
- if(!kind&&!pulseOnce&&!customPulse)return;
+ if(!kind&&!pulseOnce&&!customPulse&&model!=WT_EVO_MAX)return;
  /* SDL close can release joystick acquisition. Refresh the physical
     axis before handing it to the exclusive DirectInput interface. */
  SDL_JoystickUpdate();
@@ -363,7 +368,7 @@ static void key(SDL_Keycode k){
  if(proposed){
   if(k==SDLK_F10&&SDL_GetTicks()-warningAt>=1000&&!held&&!(GetAsyncKeyState(VK_SPACE)&0x8000)&&
      !scanOnly&&stage==4&&model>WT_GENERIC&&uniqueWheel()&&
-     (quickRequest?((proposed==15||proposed==20)&&canQuickPulse()):(model!=WT_LINK&&proposed>limit&&(proposed==limit+5||model==300)&&validLabLimit(proposed)))){
+     (quickRequest?((proposed==15||proposed==20)&&canQuickPulse()):(!wtLimitedX(model)&&proposed>limit&&(proposed==limit+5||model==300)&&validLabLimit(proposed)))){
    if(quickRequest){
     pulseOnce=proposed;quickRequest=proposed=0;warningAt=SDL_GetTicks();
     record("Warning accepted / one %d%% pulse / base %d%%",pulseOnce,limit);
@@ -403,8 +408,9 @@ static void key(SDL_Keycode k){
   observed=k==SDLK_y;
   record("driver's physical observation: %s",observed?"felt":"not felt");return;
  }
- if(k==SDLK_SPACE){if(stage==4&&(pulseOnce||(!priorTest&&(kind||customPulse)))){held=1;begin();}return;}
+ if(k==SDLK_SPACE){if(stage==4&&(pulseOnce||(!priorTest&&(kind||customPulse||model==WT_EVO_MAX)))){held=1;begin();}return;}
  if(model==WT_KD3&&(k==SDLK_1||k==SDLK_2)){note("KD3: DirectInput only.");return;}
+ if(model==WT_EVO_MAX&&(k==SDLK_l||k==SDLK_k||k==SDLK_1||k==SDLK_2)){note("EVO Max: fixed at 2%, DirectInput X only.");return;}
  if(model==WT_LINK&&(k==SDLK_l||k==SDLK_k||k==SDLK_1||k==SDLK_2)){note("Link: 2% base. T requests one verified pulse.");return;}
  if(model==300&&!options&&stage==4){
   for(int i=0;i<7;i++)if(k==capKeys[i]){
@@ -417,7 +423,7 @@ static void key(SDL_Keycode k){
   }
  }
  if(k>=SDLK_1&&k<=SDLK_3)method=k-SDLK_1;
- else if(k==SDLK_p||k==SDLK_c){kind=k==SDLK_c;customPulse=options=0;}
+ else if(k==SDLK_p||k==SDLK_c){kind=k==SDLK_c;customPulse=model==WT_EVO_MAX&&!kind;options=0;}
  else if(k==SDLK_k)limit=limit<=5?2:limit-5;
  else if(k==SDLK_l){
   if(limit==2)limit=5;
@@ -520,20 +526,20 @@ static void drawLab(HDC d,int connected,float x){
  }else if(options){
   label(d,tag,34,201,ice,"ADVANCED     /     OUTPUT PAUSED");
   label(d,body,34,236,paper,"Test method");
-  if(model==WT_KD3||model==WT_LINK)label(d,small,34,283,ice,"DirectInput X only for this wheel");
+  if(model==WT_KD3||wtLimitedX(model))label(d,small,34,283,ice,"DirectInput X only for this wheel");
   else for(int i=0;i<3;i++){
    char b[64];snprintf(b,sizeof b,"%d    %s",i+1,methods[i]);
    button(d,32+i*272,276,263,i==method?gold:slate,SDLK_1+i,b);
   }
   label(d,body,34,346,paper,"Test limit    %d%%",limit);
-  if(model!=WT_LINK){button(d,300,344,140,slate,SDLK_k,"K   Lower");button(d,450,344,140,slate,SDLK_l,"L   Raise");}
-  else label(d,small,298,350,ice,"Link stays at 2% for regular tests.");
+  if(!wtLimitedX(model)){button(d,300,344,140,slate,SDLK_k,"K   Lower");button(d,450,344,140,slate,SDLK_l,"L   Raise");}
+  else label(d,small,298,350,ice,model==WT_EVO_MAX?"EVO Max stays at 2%.":"Link stays at 2% for regular tests.");
   label(d,small,34,401,muted,"Changes affect the lab only. Release SPACE before changing the limit.");
   button(d,32,443,206,gold,SDLK_RETURN,"Enter   Back to test");
   button(d,257,443,309,slate,SDLK_b,"B   Use this level for a pulse");
  }else{
   int result=priorTest&&!active&&!pulseOnce;
-  int quick=stage==4&&!kind&&!active&&!pulseOnce&&!customPulse;
+  int quick=model!=WT_EVO_MAX&&stage==4&&!kind&&!active&&!pulseOnce&&!customPulse;
   int phase=stage<4?0:result||failed?2:1;
   const char *tabs[]={"01    Steering","02    Force test","03    Result"};
   if(model==300&&stage==4){
@@ -601,7 +607,7 @@ static void drawLab(HDC d,int connected,float x){
      button(d,693,430,153,slate,SDLK_k,"K   Cancel");
     }else if(!active){
      button(d,323,430,202,slate,kind?SDLK_p:SDLK_c,kind?"P   Switch to pulse":"C   Switch to spring");
-     if(limit==2&&model!=WT_LINK)button(d,538,430,180,slate,SDLK_l,"L   Set 5%");
+     if(limit==2&&!wtLimitedX(model))button(d,538,430,180,slate,SDLK_l,"L   Set 5%");
     }
    }
   }
@@ -674,7 +680,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE prior,LPSTR args,int show){
  int preview=!strcmp(args,"--check-ui")||!strcmp(args,"--check-scan");
  SDL_SetMainReady();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|(preview?0:SDL_INIT_JOYSTICK|(scanOnly?0:SDL_INIT_HAPTIC))))return 2;
- window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 21",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
+ window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 21  /  RC8",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
  SDL_SysWMinfo info;SDL_VERSION(&info.version);
  if(!window||!SDL_GetWindowWMInfo(window,&info))return 3;
  hwnd=info.info.win.window;

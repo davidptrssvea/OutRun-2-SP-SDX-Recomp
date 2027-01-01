@@ -30,7 +30,7 @@ static BOOL CALLBACK wtDIEnumerate(const DIDEVICEINSTANCEW *info,void *user){
 #endif
 typedef struct {DWORD id;int count,x,y,kd3,paired,strictX;} WTAxes;
 static int wtDIPairModel(unsigned vid,unsigned pid){
- return (vid==0x346e&&pid==5)||(vid==0x16d0&&pid==0x0d66);
+ return (vid==0x3670&&pid==0x0501)||(vid==0x346e&&pid==5)||(vid==0x16d0&&pid==0x0d66);
 }
 static int wtDISameAxis(DWORD a,DWORD b){
  return (a&DIDFT_AXIS)&&(b&DIDFT_AXIS)&&DIDFT_GETTYPE(a)==DIDFT_GETTYPE(b)&&
@@ -163,9 +163,9 @@ static int wtDIOpen(WTNative *n,HWND win,unsigned vid,unsigned pid,const char *p
  /* Do not increase the device's global gain or change its steering range. */
  HRESULT centre=E_FAIL;
  DIEFFECT actual={.dwSize=sizeof actual,.dwFlags=DIEFF_CARTESIAN|DIEFF_OBJECTOFFSETS};
- if(axes.count==2){
+ if(axes.count==2||(vid==0x3670&&pid==0x0501)){
   n->byID=1;axis=axes.id;fx.dwFlags=DIEFF_CARTESIAN|DIEFF_OBJECTIDS;
-  WT_DI("paired zero X readback",wtDIStage(n,&fx));
+  WT_DI("zero X readback",wtDIStage(n,&fx));
   WT_DI("acquire",IDirectInputDevice8_Acquire(dev));
   WT_DI("download zero X",IDirectInputEffect_Download(n->effect));
   if(hr==DI_DOWNLOADSKIPPED)goto fail;

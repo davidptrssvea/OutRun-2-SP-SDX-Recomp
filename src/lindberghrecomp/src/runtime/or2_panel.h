@@ -109,7 +109,7 @@ static int wtAction(int i){
 static int wtGraphFromBasic;
 static int wtRaiseOK(int slot){
  Wheel *w=&wheels[slot];
- return wt.gain>0&&wt.gain<=20&&w->model>WT_GENERIC&&w->model!=WT_LINK&&
+ return wt.gain>0&&wt.gain<=20&&w->model>WT_GENERIC&&!wtLimitedX(w->model)&&
         wheelReady(slot)&&!w->pending&&wtPad(g_pad[slot])&&wtPower()&&wtBindingAllowed(slot);
 }
 static void wtChangeRaceCap(Wheel *w,int cap){
@@ -177,7 +177,7 @@ static void wtTuneControl(int back,int select,int delta){
   SDL_LockJoysticks();
   Wheel *w=&wheels[slot];int cap=wtRaceCap(w);
   if(delta<0){
-    if(cap>=5&&w->model>WT_GENERIC&&w->model!=WT_LINK){
+    if(cap>=5&&w->model>WT_GENERIC&&!wtLimitedX(w->model)){
      wtChangeRaceCap(w,cap-5);
      if(wtRaiseOK(slot))wtRemember(w);
     }
@@ -355,7 +355,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
   if(i==6){
    Wheel *w=&wheels[pad_slot(driver_id())];
    if(!wt.gain||SDL_AtomicGet(&wheelCut))wcscpy(v,L"Off");
-   else if(w->model==WT_LINK||w->model<=WT_GENERIC)wcscpy(v,L"Locked");
+   else if(wtLimitedX(w->model)||w->model<=WT_GENERIC)wcscpy(v,L"Locked");
    else swprintf(v,64,L"%d%%",wtRaceCap(w));
   }
   if(i>=1&&i<=4&&o.method)wcscpy(v,i==1?wtCurveLabel(o.curve):i==2?(o.adaptive?L"On":L"Off"):levels[i==3?o.damping:o.stop]);
@@ -591,6 +591,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
   if(k==FF_STRENGTH){
    help=!wt.gain?L"Enable FFB in wheel setup before starting the game.":
     SDL_AtomicGet(&wheelCut)?L"Output stopped. Restart to enable forces.":
+    wheels[slot].model==WT_EVO_MAX?L"EVO Max stays locked at 5%.":
     wheels[slot].model==WT_LINK?L"Simucube Link stays locked at 5%.":
     !wtRaiseOK(slot)?L"Check your wheel and apply settings to retry.":
     wtRaceCap(&wheels[slot])==100?L"Maximum. Left lowers and saves immediately.":

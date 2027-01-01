@@ -97,6 +97,13 @@ int main(void){
  method=X_AXIS;assert(!connectOutput());method=NATIVE;limit=5;assert(!connectOutput());
  limit=2;assert(connectOutput());finish("done");
  puts("PASS Link requires native X and base limit 2%");
+ model=WT_EVO_MAX;stage=4;held=pressed=cut=failed=active=priorTest=options=kind=0;
+ method=defaultMethod(model);assert(method==NATIVE);
+ key(SDLK_l);key(SDLK_1);key(SDLK_2);key(SDLK_g);key(SDLK_t);
+ assert(method==NATIVE&&limit==2&&!proposed&&!canQuickPulse());
+ method=X_AXIS;assert(!connectOutput());method=NATIVE;limit=5;assert(!connectOutput());
+ limit=2;assert(connectOutput());finish("done");model=WT_LINK;
+ puts("PASS EVO Max fixed 2%, no quick boost, native X only");
  resetLimit();kind=cut=pressed=held=active=stopAt=rawX=calls=failure=stage=tracking=0;
  tick=50000;key(SDLK_g);assert(!proposed);key(SDLK_RETURN);
  assert(stage==1&&!calls);

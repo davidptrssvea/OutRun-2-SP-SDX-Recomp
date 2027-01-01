@@ -1449,7 +1449,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX Wheel Test 21 / 0.8.0-rc6-wheel21 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
+    fprintf(stderr,"[wheel] SDX Wheel Test 21 / 0.8.0-rc8 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
     for(int i=0;i<SDL_NumJoysticks();i++)if(wtModel(i)==WT_LINK){
         if(!SDL_WasInit(SDL_INIT_HAPTIC))SDL_InitSubSystem(SDL_INIT_HAPTIC);
         break;
@@ -1459,7 +1459,7 @@ int host_window_open(const char *title)
     if(wtActive){
       for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)){
         int model=wtModel(ix);
-        wtKD3Only=model==WT_KD3||model==WT_LINK;
+        wtKD3Only=model==WT_KD3||wtLimitedX(model);
         if(!wtMethodSaved&&wtCanForce(ix))current.output.method=wtNewMethod(model);
         current.output.method=wtMethodFor(model,current.output.method);
         break;
@@ -3413,7 +3413,7 @@ static void frame_gl(void *arg)
             int slot=pad_slot(driver_id());
             Wheel *w=&wheels[slot];
             if(!w->restoreChecked&&wheelReady(slot)&&wtPower()){
-                if(w->model<=WT_GENERIC||w->model==WT_LINK)w->restoreChecked=1;
+                if(w->model<=WT_GENERIC||wtLimitedX(w->model))w->restoreChecked=1;
                 else if(wtRaiseOK(slot)){
                     int saved=wtReadRace(w->model);
                     if(saved>30&&saved>wtRaceCap(w)&&!wtHighAccepted(w)){wtStartupPrompt=1;g_pause_requested=1;}

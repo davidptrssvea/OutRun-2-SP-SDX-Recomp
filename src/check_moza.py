@@ -591,6 +591,27 @@ int main(void){
   SDL_Quit();return 2;
  }
  wcscpy(localRoot.path,L".");
+ {
+  SDL_VirtualJoystickDesc v={.version=SDL_VIRTUAL_JOYSTICK_DESC_VERSION,.type=SDL_JOYSTICK_TYPE_WHEEL,
+    .vendor_id=0x3670,.product_id=0x0501,.name="SIMAGIC Alpha EVO Max",.naxes=7,.nbuttons=216};
+  int a=SDL_JoystickAttachVirtualEx(&v);assert(a>=0&&wtModel(a)==WT_EVO_MAX&&wtCanForce(a)&&wtFind()==a);
+  char guid[33];wtDeviceGuid(a,guid);WTDraft slots[WT_SLOTS],d;
+  wtProfiles(slots,&d,guid,7,a);assert(!d.noForce&&!d.p.gain);
+  d.p.steer=1;d.p.left=-30000;d.p.right=30000;wtCycleOutput(&d);assert(!d.p.gain);
+  d.p.steer=0;wtCycleOutput(&d);assert(d.p.gain==5);
+  wtCycleOutput(&d);assert(!d.p.gain);
+  int b=SDL_JoystickAttachVirtualEx(&v);assert(b>=0&&wtForceCheck(a)==WT_DUPLICATE);
+  assert(!SDL_JoystickDetachVirtual(b)&&!SDL_JoystickDetachVirtual(a));
+  for(int n=0;n<5;n++){
+   v.vendor_id=n==3?0x16c0:n==4?0xcafe:0x3670;
+   v.product_id=n==3?0x05e1:n==4?0xa301:0x501;
+   v.name=n==0?"SIMAGIC Pedals":"SIMAGIC Alpha EVO Max";
+   v.naxes=n==1?6:7;v.nbuttons=n==2?215:216;
+   int t=SDL_JoystickAttachVirtualEx(&v);assert(t>=0&&!wtModel(t)&&!wtCanForce(t));
+   assert(!SDL_JoystickDetachVirtual(t));
+  }
+  puts("PASS EVO Max 7/216, X calibration, opt-in, duplicates, wrong layout and separate peripherals");
+ }
  int hint=attachVID(0x1234,0x1111,"Logitech G-923",1);
  int other=attachVID(0x044f,0xb66e,"Thrustmaster T300 RS",1);
  assert(wtModel(hint)==923&&!wtCanForce(hint)&&wtFind()==other);

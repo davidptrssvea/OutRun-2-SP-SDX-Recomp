@@ -111,7 +111,7 @@ static int wheelReady(int slot){
 static int wtRaceCap(const Wheel *w){
  int cap=w->raceLimit;
  if(wt.gain<=0||wt.gain>20)return 0;
- if(w->model==WT_LINK)return wt.gain==5?5:0;
+ if(wtLimitedX(w->model))return wt.gain==5&&cap!=-1?5:0;
  if(w->model>WT_GENERIC&&cap==-1)return 0; /* session mute */
  if(w->model>WT_GENERIC&&cap>0&&cap<=100&&cap%5==0)return cap;
  return wt.gain;
@@ -178,11 +178,11 @@ static void wheelOpenAs(int slot,WTControl output){
   fprintf(stderr,"[wheel] %04x:%04x unavailable or input only\n",vid,pid);return;
  }
  if(w->model==WT_KD3&&method!=WT_DIRECT)return;
- if(w->model==WT_LINK&&(method!=WT_DIRECT||wt.gain!=5||wt.steer!=0||wt.right<=wt.left)){
-  fprintf(stderr,"[wheel] Simucube Link requires Direct Drive method, verified X steering and 5%% limit\n");return;
+ if(wtLimitedX(w->model)&&(method!=WT_DIRECT||wt.gain!=5||wt.steer!=0||wt.right<=wt.left)){
+  fprintf(stderr,"[wheel] %s requires Direct Drive method, verified X steering and 5%% limit\n",wtPreset(w->model)->name);return;
  }
  if(w->model==WT_TSPC)fprintf(stderr,"[wheel] TS-PC Racer %04x:%04x / calibrated inputs / SDL axes checked at open\n",vid,pid);
- if(w->model==WT_KD3||w->model==WT_LINK||w->model==WT_RS50||w->model==WT_R12||w->model==WT_R3){
+ if(w->model==WT_KD3||wtLimitedX(w->model)||w->model==WT_RS50||w->model==WT_R12||w->model==WT_R3){
   if(!wtCanForce(ix)){fprintf(stderr,"[wheel] ambiguous direct drive device\n");return;}
   fprintf(stderr,"[wheel] %s %04x:%04x / race boost %d%% / spring %d%% / damping %d%%\n",
     wtPreset(w->model)->name,vid,pid,100+25*w->control.boost,wt.spring,wt.damper);
@@ -413,8 +413,8 @@ static void wtRecord(Wheel *w,float axis,float shake,float angle,int test){
  }
 }
 static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling,int race,Uint32 sample){
- /* Retain the Link in-game ceiling at the device boundary as well. */
- if(w->model==WT_LINK&&ceiling!=0&&ceiling!=5)goto cut;
+ /* Retain the restricted in-game ceiling at the device boundary as well. */
+ if(wtLimitedX(w->model)&&ceiling!=0&&ceiling!=5)goto cut;
  if(torque!=0||w->waitingAxis){
   int raw;
   if(!wtDIAxisRead(&w->native,&raw,!w->waitingAxis)||!isfinite(pos)){
@@ -688,7 +688,7 @@ enum {FEEL_PHYSICS,FEEL_ORIGINAL,FEEL_COMBINED};
 typedef struct {
  unsigned kerbSides;Uint32 kerbAt;
  int source,race,menu,tuning,method,tyreFeel;    /* menu: car or course selection */
- int r3Select,r3Load;
+ int r3Select,r3Load,cslDrift;
  float contactSide;
  Uint32 contactAt;
  int seat[2];             /* the seat each slot's wheel belongs to, -1 for none */
@@ -761,15 +761,18 @@ static void wtBumpStep(WTBump *b,int race,int flag,const int corner[4],int flank
 /* Contact with a wall: bit 1 of +6, set anew each frame, and the corner of the
    car that touched at +0x439, 0 and 1 on its left, 2 and 3 on its right.
    Scraping along makes and breaks contact, so a new hit needs a clear gap
-   of 9 frames or the other side of the car. */
+   of 9 frames or the other side of the car. At crawling speed, the
+   flag can drop for nearly a second along one wall. Require a longer
+   gap for low-energy repeats unless there is a fresh velocity impulse. */
 typedef struct {int clear,hits;float side,power,v[3];} WTWall;
 static void wtWallStep(WTWall *w,int race,int touching,int corner,const float v[3],float speed){
  float jump=0,side=corner>1?-1.f:1.f;
  for(int i=0;i<3;i++){float d=(v[i]-w->v[i])*60;jump+=d*d;w->v[i]=v[i];} /* m/s in one frame */
  jump=sqrtf(jump);
  if(!race){w->clear=0;return;} /* a contact held through a break is no new hit */
- if(!touching){if(w->clear<9)w->clear++;return;}
- if((w->clear>=9||(w->hits&&side!=w->side))&&speed>5){
+ if(!touching){if(w->clear<75)w->clear++;return;}
+ int slowRepeat=w->hits&&side==w->side&&speed<45.f&&!(jump>=1.5f);
+ if((w->clear>=(slowRepeat?75:9)||(w->hits&&side!=w->side))&&speed>5){
   w->hits++;w->side=side;w->power=isfinite(jump)?unit(jump/8):0;
  }
  w->clear=0;
@@ -991,6 +994,10 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  /* Pages 12 to 15 are the road's, the others knocks. + is left there. */
  if(board&&board->page>=0)push-=board->level*(board->page>=12?road*.35f:impacts*.5f);
  f.tyre=wtTyreCue(s,dt,feel.slide,hit||bump||wall);
+ /* CSL DD: unload at breakaway, then smoothly recover the existing
+    Tyre Off response in a sustained slide. Fade before both release
+    multipliers and wtMix. Never bypass centre trim or the output cap. */
+ if(s->cslDrift&&f.tyre<0)f.tyre*=1.f-wtEase(12.f,32.f,fabsf(feel.slide));
  /* Keep the established tyre unloading, but retain nearly half the
     countersteer target at maximum release (previously one fifth).
     The transition no longer depends on crossing the steering dead zone. */
@@ -1221,7 +1228,7 @@ static void wheelFeedbackHint(wchar_t *sub,int slot,int row,int result,int stren
  if(!wtPad(g_pad[slot]))msg=L"No wheel on this seat";
  else if(!wt.gain)msg=L"Game FFB off / Driver spring may remain";
  else if(SDL_AtomicGet(&wheelCut))msg=L"FFB stopped / Restart to reset";
- else if(w->model==WT_LINK&&w->control.method!=WT_DIRECT)msg=L"Simucube Link / Apply Direct Drive";
+ else if(wtLimitedX(w->model)&&w->control.method!=WT_DIRECT)msg=L"Apply Direct Drive / verified X only";
  else if(!wheelReady(slot))msg=w->needsSoftware?L"No driver spring / Select Enhanced":L"Steering only / Check runtime log";
  else if(wtPack(draft.output)!=wtPack(w->control))msg=L"Apply the new method before testing";
  else if(row==9||row==12){
@@ -1399,6 +1406,7 @@ static void wheel_effects(void){
   s.car=c;
  }
  if(wtPad(g_pad[slot]))s.steering=wtSteering(g_pad[slot])/32767.f;
+ s.cslDrift=race&&wheels[slot].model==WT_FANATEC&&current.wheel==FEEL_PHYSICS;
  s.r3Load=race&&wheels[slot].model==WT_R3&&current.wheel==FEEL_PHYSICS;
  s.tyreFeel=current.wheel==FEEL_ORIGINAL?0:current.tyreFeel;
  memcpy(s.trim,current.trim,sizeof s.trim);
