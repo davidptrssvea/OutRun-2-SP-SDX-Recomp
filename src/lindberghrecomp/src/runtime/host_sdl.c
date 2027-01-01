@@ -368,6 +368,8 @@ static const unsigned CAB_OF[ACT_COUNT] = {
 #include "or2_lens.h"
 #include "or2_ghost.h"
 static int retrySolo;
+static unsigned retryFrame;
+static Uint32 retryAt,retryReport;
 static int course_loading(void){return rd32(GVA(0x8303cf4))==13;}
 static int retry_loading(void){return course_loading()&&rd32(GVA(0x8303cf8))==15;}
 int or2_take_retry(void){
@@ -381,6 +383,7 @@ int or2_take_retry(void){
      if(tx)wr8(tx+0x6d,1);
    }
    fprintf(stderr,"[retry] seat %d frame %u mode %u\n",split_id,g_frame,rd32(GVA(0x8303cf4)));
+   if(inRace()){retryFrame=g_frame;retryAt=retryReport=SDL_GetTicks();}
    return inRace();
  }
  return 0;
@@ -1888,7 +1891,13 @@ static void host_frame_done(void);
 static unsigned courseLate,courseBudget;
 int or2_stream_yield(unsigned pumps)
 {
-    if (rd32(GVA(0x08303CF4)) != 15) return 1;
+    /* Select streams the ten preview models in order. START also runs
+     * on retry, when presentation is unpaced. A missed arcade deadline
+     * must not starve either queue. Allow at most 512 KiB per late
+     * invocation, leaving completion and object ownership to SDX. */
+    const unsigned mode = rd32(GVA(0x08303CF4));
+    if (mode == 10 || mode == 13) return pumps >= 32;
+    if (mode != 15) return 1;
     const unsigned area = GVA(0x08264540);
     unsigned budget = 16;
     if (split_id && (rd32(area) != 18 || rd32(area+4) != 18 || rd32(area+8) != 18))
@@ -3246,6 +3255,17 @@ static void frame_gl(void *arg)
     if(split_id&&g_frame%150==0&&getenv("OR2_PROBE"))fprintf(stderr,"[vs-input] f%u mask%ld gas%u\n",g_frame,pair->keys[0]|pair->keys[1],or2_axis(1));
     if(pair)InterlockedExchange(&pair->racing[split_id-1],inRace());
     course_stream_log();
+    if(retryFrame){
+        const Uint32 now=SDL_GetTicks();
+        const unsigned mode=rd32(GVA(0x8303cf4));
+        if(mode!=13||now-retryReport>=5000){
+            fprintf(stderr,"[retry] seat %d %s after %u frames / %u ms mode %u state %u file %u\n",
+                split_id,mode==15?"race":mode==13?"loading":"left START",g_frame-retryFrame,
+                now-retryAt,mode,rd32(GVA(0x8303fe8)),rd32(GVA(0x8303ff0)));
+            retryReport=now;
+            if(mode!=13)retryFrame=0;
+        }
+    }
     split_log();taEnd(rd32(GVA(0x8303cf4)));driver_tick();finish_pair();if(!split_id)record_frame();
     if(pair&&pair->rate)current.refresh=pair->rate==120;
     if(pair){LONG choice=pair->syncChoice;if(choice)current.vsync=choice==2;}

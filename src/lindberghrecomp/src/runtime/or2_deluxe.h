@@ -18,10 +18,16 @@ static float sceneNear(void){
  return current.detail[2]&&(n==.2f||n==.4f)&&rdss(GVA(0x8713af4))==4000.f?n:.1f;
 }
 #include "or2_coast.h"
+void or2_before_particles(void){
+ /* Particle slot 4 is PcTireSmoke. The previous draw count tells us
+    when to split the lighting pass without a GPU readback. */
+ if(!photoPass&&rd32(GVA(0x85bf030))&&(current.fx[0]||current.fx[1]||current.fx[8]||current.advanced[1]))
+  coastDraw(1);
+}
 static void creditInset(void);
 void or2_sprite(int enter){
  if(!enter&&rd32(GVA(0x8303cf4))==22)creditInset();
- if(enter&&photoPass!=2)coastDraw();
+ if(enter&&photoPass!=2)coastDraw(0);
  if(enter&&photoPass==1)studioGrab();
  static GLint vp[4];static int changed;
  if(!split_vertical&&or2_w*9<=or2_h*16)return;

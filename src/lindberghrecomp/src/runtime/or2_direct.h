@@ -194,11 +194,11 @@ fail:
 /* The cooperative mode can cost SDL its input on some drivers. Check the
    physical axis against the calibrated SDL sample before sending any force.
    Reacquire only when starting from rest, never replay a lost command. */
-static int wtDIAxis(WTNative *n,int *raw){
+static int wtDIAxisRead(WTNative *n,int *raw,int allowAcquire){
  DIJOYSTATE2 state={0};
  if(!n->device||n->low>=n->high)return 0;
  HRESULT hr=IDirectInputDevice8_Poll(n->device);
- if(FAILED(hr)&&!n->running&&(hr==DIERR_INPUTLOST||hr==DIERR_NOTACQUIRED)){
+ if(FAILED(hr)&&allowAcquire&&!n->running&&(hr==DIERR_INPUTLOST||hr==DIERR_NOTACQUIRED)){
   if(FAILED(IDirectInputDevice8_Acquire(n->device)))return 0;
   hr=IDirectInputDevice8_Poll(n->device);
  }
@@ -207,6 +207,7 @@ static int wtDIAxis(WTNative *n,int *raw){
  *raw=(int)(((double)state.lX-n->low)*65535.0/((double)n->high-n->low)+0.5)-32768;
  return 1;
 }
+static int wtDIAxis(WTNative *n,int *raw){return wtDIAxisRead(n,raw,1);}
 /* Signed game convention is positive right. Never silently retry with an
    indefinite duration or switch to a different device after a failed write. */
 static int wtDIWrite(WTNative *n,float request,int limit,Uint32 now){

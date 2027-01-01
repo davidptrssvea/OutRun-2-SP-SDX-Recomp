@@ -6,6 +6,7 @@ here = Path(__file__).resolve().parent
 rt = here / 'lindberghrecomp/src/runtime'
 sound = (rt/'hle_segaapi.c').read_text(encoding="utf-8")
 host = (rt/'host_sdl.c').read_text(encoding="utf-8")
+glut = (rt/'hle_glut.c').read_text(encoding="utf-8")
 def section(text, start, end):
     return text[text.index(start):text.index(end,text.index(start))]
 
@@ -14,14 +15,32 @@ code = r"""
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
+#include <stdint.h>
 static unsigned mode, state[3], split_id;
+static unsigned car, ready, previous, phase;
 #define GVA(a) (a)
 static unsigned rd32(unsigned a) {
     if(a == 0x08303CF4) return mode;
+    if(a == 0x824dac8) return car;
+    if(a == 0x8303cf8) return previous;
+    if(a == 0x8303fe8) return phase;
+    if(car<10 && a==0x834c3a0+4*car) return ready;
     assert(a >= 0x08264540 && a <= 0x08264548);
     return state[(a-0x08264540)/4];
 }
+typedef uint32_t Uint32;
+typedef struct {unsigned reg;} CPU;
+static unsigned calls, clockMs, cost;
+static Uint32 SDL_GetTicks(void){return clockMs;}
+static void guest_call(CPU *c,unsigned pc,const uint32_t *args,int n){
+    if(calls%2){
+        assert(pc==0x08122658 && n==1 && args && *args==0);
+        clockMs+=cost;
+    }else assert(pc==0x0816c9c1 && !n && !args);
+    c->reg++; calls++;
+}
 """
+code += section(glut,"static void or2_service_load(","void or2_after_swap(")
 code += section(host,"static unsigned courseLate,courseBudget;","/* The renderer may finish")
 code += section(sound,"typedef struct {float z[2][2][2];} MotorEQ;","static void mix(")
 code += section(sound,"static float crowdLevel(","void or2_road_motion(")
@@ -62,9 +81,21 @@ int main(void){
             for(int i=0;i<3;i++)state[i]=(mask&(1<<i))?9:18;
             int steps=0;
             while(!or2_stream_yield(steps)){assert(++steps<=32);}
-            assert(steps==(mode==15?(split_id&&mask?32:16):0));
+            const unsigned expected=(mode==10||mode==13)?32:mode==15?(split_id&&mask?32:16):0;
+            assert(steps==expected);
+            assert(or2_stream_yield(steps+1));
         }
-    puts("PASS 480 loader cases including P1 and P2 with expired deadlines");
+    puts("PASS 480 loader cases including car previews, start/retry, P1 and P2 with expired deadlines");
+    for(mode=0;mode<20;mode++)for(car=0;car<=10;car++)for(ready=0;ready<3;ready++)
+      for(previous=14;previous<=15;previous++)for(phase=3;phase<=4;phase++)for(cost=0;cost<=1;cost++){
+        CPU c={17};calls=0;clockMs=UINT32_MAX-1;
+        or2_service_load(&c);
+        unsigned preview=mode==10&&car<10&&ready==1;
+        unsigned retry=mode==13&&previous==15&&phase==4;
+        assert(c.reg==17);
+        assert(calls==2*(preview?(cost?3:7):retry?(cost?6:23):0));
+      }
+    puts("PASS 5280 preview/retry dispatch cases including timer wrap, read order and CPU restore");
     return 0;
 }
 """

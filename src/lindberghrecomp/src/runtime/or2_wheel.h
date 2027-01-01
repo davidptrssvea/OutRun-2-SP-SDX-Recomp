@@ -40,6 +40,8 @@ typedef struct {WTPoint sample[WT_SAMPLES];unsigned head,count;Uint32 stamp;} WT
 typedef struct {
  WTTrace trace;
  WTNative native;
+ int waitingAxis;
+ Uint32 mismatchAt,mismatchSample;
  WTFilter filter;
  WTControl control;
  int requested,driver,hasTrace,lastKind,needsSoftware;
@@ -125,14 +127,18 @@ static int wtBindingAllowed(int slot){
 /* SDL2 DirectInput shares the joystick device. HapticClose calls
    Unacquire. A joystick update lets SDL reacquire it before one retry.
    Never retry effect writes, force stops or a different device. */
+static int wtRefreshInput(SDL_Joystick *joy,int ix){
+ if(!wtPower()||ix<0)return 0;
+ SDL_JoystickUpdate();
+ SDL_JoystickID id=SDL_JoystickInstanceID(joy);
+ return id>=0&&SDL_JoystickGetAttached(joy)&&id==SDL_JoystickGetDeviceInstanceID(ix)&&
+        wtCanForce(ix)&&wtPower();
+}
 static SDL_Haptic *wtOpenSDL(SDL_Joystick *joy,int ix){
  SDL_Haptic *dev=SDL_HapticOpenFromJoystick(joy);
  if(dev)return dev;
  fprintf(stderr,"[wheel] SDL open failed: %s\n",SDL_GetError());
- if(!wtPower()||ix<0)return NULL;
- SDL_JoystickUpdate();
- if(!SDL_JoystickGetAttached(joy)||SDL_JoystickInstanceID(joy)!=SDL_JoystickGetDeviceInstanceID(ix)||
-    !wtCanForce(ix)||!wtPower())return NULL;
+ if(!wtRefreshInput(joy,ix))return NULL;
  dev=SDL_HapticOpenFromJoystick(joy);
  fprintf(stderr,"[wheel] SDL open after input poll: %s\n",dev?"ready":SDL_GetError());
  return dev;
@@ -140,6 +146,7 @@ static SDL_Haptic *wtOpenSDL(SDL_Joystick *joy,int ix){
 static void wheelOpenAs(int slot,WTControl output){
  static const Uint16 kinds[W_COUNT]={SDL_HAPTIC_CONSTANT,SDL_HAPTIC_SPRING,SDL_HAPTIC_DAMPER,SDL_HAPTIC_SINE};
  SDL_Joystick *joy=SDL_GameControllerGetJoystick(g_pad[slot]);
+ int fromSDL=wheels[slot].dev!=NULL;
  wheelClose(slot);
  /* Both split-screen windows open both pads. Only its owner drives a wheel. */
  if(split_id&&slot!=split_id-1)return;
@@ -182,6 +189,11 @@ static void wheelOpenAs(int slot,WTControl output){
     wtDegrees(w->model,w->control),wtMinimum(w->model,w->control),wt.gain);
  if(method==WT_DIRECT){
   SDL_SysWMinfo info;SDL_VERSION(&info.version);
+  /* Closing SDL haptics also releases its input device. Refresh that
+     shared handle before DirectInput takes exclusive access. */
+  if(fromSDL&&(!wtRefreshInput(joy,ix)||!wtBindingAllowed(slot))){
+   fprintf(stderr,"[wheel] input unavailable after method change, leaving output off\n");return;
+  }
   if((!wtIdentify(vid,pid,NULL)&&w->model!=WT_RS50)||wt.steer!=0||wt.right<=wt.left||!SDL_GetWindowWMInfo(g_win.win,&info)){
    fprintf(stderr,"[wheel] DirectInput needs a recognised device with calibrated X steering\n");return;
   }
@@ -264,7 +276,7 @@ static void wtApplyMethod(int retry){
 static void wtHalt(Wheel *w){
  if(w->testing&&w->control.method)
   fprintf(stderr,"[wheel] end test peak %.3f%% at %+.1f deg / driver %d\n",w->tracePeak*100,w->lastAngle,w->driver);
- w->testing=0;w->filter=(WTFilter){0};
+ w->testing=0;w->waitingAxis=0;w->filter=(WTFilter){0};
  if(w->native.effect){
   w->pending=!wtDIStop(&w->native);
   if(w->pending)SDL_AtomicSet(&wheelCut,1);
@@ -395,17 +407,36 @@ static void wtRecord(Wheel *w,float axis,float shake,float angle,int test){
   w->lastKind=test;w->hasTrace=1;
  }
 }
-static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling){
- int raw;
- if(torque!=0&&(!wtDIAxis(&w->native,&raw)||fabsf(wtSteer(&wt,raw)/32767.f-pos)>.15f)){
-  fprintf(stderr,"[wheel] DirectInput axis lost or out of sync with SDL, stopping output\n");
-  w->driver=-2;SDL_AtomicSet(&wheelCut,1);wtHalt(w);return 0;
+static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling,int race,Uint32 sample){
+ if(torque!=0||w->waitingAxis){
+  int raw;
+  if(!wtDIAxisRead(&w->native,&raw,!w->waitingAxis)||!isfinite(pos)){
+   fprintf(stderr,"[wheel] DirectInput axis read failed, stopping output\n");
+   goto cut;
+  }
+  float axis=wtSteer(&wt,raw)/32767.f;
+  /* The mixer polls faster than SDL publishes frames. Stop immediately
+     on disagreement. Only a running race may wait, at zero force, for
+     a new matching sample. Never reacquire during this check. */
+  if(w->waitingAxis&&(!race||now-w->mismatchAt>=40)){
+   fprintf(stderr,"[wheel] DirectInput axis timeout X %+.3f SDL %+.3f age %u ms\n",axis,pos,now-sample);
+   goto cut;
+  }
+  if(fabsf(axis-pos)>.15f||(w->waitingAxis&&sample==w->mismatchSample)){
+   if(!w->waitingAxis){
+    fprintf(stderr,"[wheel] DirectInput axis mismatch X %+.3f SDL %+.3f age %u ms, stopping output\n",axis,pos,now-sample);
+    if(!race||!w->native.running||now-sample>=40||!wtDIStop(&w->native))goto cut;
+    w->waitingAxis=1;w->mismatchAt=now;w->mismatchSample=sample;w->driver=0;
+   }
+   w->filter=(WTFilter){0};return 0;
+  }
+  w->waitingAxis=0;
  }
- if(!wtDIWrite(&w->native,torque,ceiling,now)){
-  w->driver=-2;SDL_AtomicSet(&wheelCut,1);wtHalt(w);return 0;
- }
+ if(!wtDIWrite(&w->native,torque,ceiling,now))goto cut;
  w->driver=w->native.lastStatus;if(w->driver==1)w->playing=1;
  return 1;
+cut:
+ w->driver=-2;SDL_AtomicSet(&wheelCut,1);wtHalt(w);return 0;
 }
 static void wtMixSend(int slot,const WheelForces *f,int setting,float pos,Uint32 sample){
  Wheel *w=&wheels[slot];
@@ -417,7 +448,9 @@ static void wtMixSend(int slot,const WheelForces *f,int setting,float pos,Uint32
   int ceiling=f->race?wtRaceCap(w):wt.gain;
   WTMix r=wtMix(&w->filter,w->model,w->control,f,pos,now,sample,
                 wheelTune(w->model,setting),ceiling*.01f,software);
-  if(native)wtNativeSend(w,r.torque,now,pos,ceiling);
+  if(native){
+   if(!wtNativeSend(w,r.torque,now,pos,ceiling,f->race,sample)){SDL_UnlockJoysticks();return;}
+  }
   else{
    SDL_HapticEffect e=w->sent[W_CONSTANT];
    e.constant.level=(Sint16)-level(r.torque);
@@ -550,7 +583,7 @@ static int wtTestStep(Wheel *w,int slot,Uint32 now){
  float fade=spring?unit((600.f-age)/90.f)*unit((age+10.f)/80.f):1;
  float torque=signal*w->testPower*fade;
  if(w->native.effect){
-  if(!wtNativeSend(w,torque,now,pos,wt.gain))return 0;
+  if(!wtNativeSend(w,torque,now,pos,wt.gain,0,now))return 0;
  }else{
   SDL_HapticEffect e=w->sent[W_CONSTANT];
   e.constant.level=(Sint16)-level(torque);
@@ -630,6 +663,7 @@ enum {FEEL_PHYSICS,FEEL_ORIGINAL,FEEL_COMBINED};
 typedef struct {
  unsigned kerbSides;Uint32 kerbAt;
  int source,race,menu,tuning,method,tyreFeel;    /* menu: car or course selection */
+ int r3Select;
  int seat[2];             /* the seat each slot's wheel belongs to, -1 for none */
  int slot;                /* the driver's */
  int force,vibration,haptic[5],trim[3];
@@ -909,10 +943,15 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
 static int wtNeedsMenuSpring(int menu,int race,int activeDriver,int method,int force,WheelForces f){
  return menu&&!race&&activeDriver&&method&&force>0&&(f.spring<=0||f.saturation<=0);
 }
+/* Car selection has no usable cabinet spring on some R3 setups.
+   Keep this separate from race gain, menus outside SELECT and Original. */
+static int wtR3Select(int model,int mode,int race,int source,int method){
+ return model==WT_R3&&mode==10&&!race&&source==FEEL_PHYSICS&&method!=WT_CLASSIC;
+}
 static WheelForces menuForces(const WheelFrame *s,Uint32 now){
  WheelForces f={0};
  float steer=share(s->force,defaults.force),master=share(s->vibration,defaults.vibration);
- f.spring=(s->menu?.10f:.08f)*steer;f.saturation=f.spring*1.5f;f.damper=(s->menu?.03f:.02f)*steer;
+ f.spring=(s->r3Select?.24f:s->menu?.10f:.08f)*steer;f.saturation=f.spring*1.5f;f.damper=(s->menu?.03f:.02f)*steer;
  int moves=SDL_AtomicGet(&menuMoves),choices=SDL_AtomicGet(&menuChoices);
  if(moves!=feel.moves||choices!=feel.choices){
   feel.choice=choices!=feel.choices;feel.notchAt=now;
@@ -1205,6 +1244,9 @@ static void wheel_effects(void){
  /* Use cabinet menu feel when available. Physics otherwise holds a
     steady light spring during selection without extra selection knocks. */
  s.source=or2_board_on()&&!or2_board_starting()?(s.menu&&!race?FEEL_ORIGINAL:current.wheel):FEEL_PHYSICS;
+ if(wtR3Select(wheels[slot].model,mode,race,current.wheel,current.output.method)){
+  s.r3Select=1;s.source=FEEL_PHYSICS;
+ }
  if(g_pad[slot]&&wheelReady(slot))s.seat[slot]=seat;
  /* On the cabinet the other seat's wheel moves too. */
  if(s.source==FEEL_ORIGINAL&&!split_id&&!current.shared&&g_pad[0]&&g_pad[!slot]&&wheelReady(!slot))s.seat[!slot]=!seat;

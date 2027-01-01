@@ -65,6 +65,13 @@ for name,(expected,edits) in json.loads((src/'adapt.json').read_text()).items():
     for start,end,parts in reversed(edits):
         old = ''.join(rows[start:end])
         rows[start:end] = [''.join(piece if isinstance(piece,str) else old[slice(*piece)] for piece in parts)]
+    if name=='recomp_funcs_0006.c':
+        # After tyre marks, immediately before nlParticleDraw on this revision.
+        marker = '    PUSHL(0x080F8B2Fu);'
+        text = ''.join(rows)
+        if text.count(marker)!=1 or '/* 080F8B2A: call 0x80f66e6 */' not in text:
+            raise ValueError('SDX particle draw mismatch')
+        rows = [text.replace(marker,'    {extern void or2_before_particles(void);or2_before_particles();}\n'+marker)]
     if name=='recomp_funcs_0007.c':
         rows = [patch_streamer(''.join(rows))]
     # Wrap only the three operator reads in this verified SDX revision.

@@ -151,7 +151,18 @@ static GLuint sceneDepth(void){
  }
  return name;
 }
+/* Depth describes the opaque scene. Apply occlusion and shadows before
+   blending smoke, but still antialias and grade the complete image. */
+static GLuint shadedTarget;
+static unsigned shadedFrame=~0u;
+static int coastShaded(GLuint target){
+ return !photoPass&&shadedFrame==g_frame&&shadedTarget==target;
+}
+enum { COAST_SOLIDS=-2 };
 static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
+ const int solids=n==COAST_SOLIDS;
+ if(solids)n=2;
+ const int shaded=n==2&&coastShaded(target);
  int w=coast.w,h=coast.h,scale=n==0?2:(n==1||n==7)?4:1;
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,dst<0?target:coast.fb);
  if(dst>=0){
@@ -177,7 +188,7 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
  glUniform1f(glGetUniformLocation(p,"nearZ"),sceneNear());
  if(n==2){
   float shutter=0;
-  if(current.detail[5]&&!photoPass){
+  if(current.detail[5]&&!photoPass&&!solids){
    int kmh=(int)rd32(GVA(0x8279da0)+0x3ac);
    if(kmh>45&&kmh<600)shutter=fminf(1.f,(kmh-45)/225.f)*current.detail[5]*.0011f;
   }
@@ -185,15 +196,15 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
   if(getenv("OR2_PROBE")&&current.detail[5]&&g_frame%300==0)
     fprintf(stderr,"[motion] tick %u edge blur %d shutter %.5f\n",g_frame,current.detail[5],shutter);
  }
- if(n==2)glUniform1f(glGetUniformLocation(p,"cutoutAA"),current.detail[3]*(current.advanced[2]?.065f:.12f));
+ if(n==2)glUniform1f(glGetUniformLocation(p,"cutoutAA"),solids?0:current.detail[3]*(current.advanced[2]?.065f:.12f));
  glUniform4f(glGetUniformLocation(p,"metrics"),1.f/w,1.f/h,w,h);
  int *a=current.fx;
- glUniform4f(glGetUniformLocation(p,"fx"),a[0]*.68f,a[1]*.175f,a[8]*.22f,g_frame*.016667f);
+ glUniform4f(glGetUniformLocation(p,"fx"),shaded?0:a[0]*.68f,shaded?0:a[1]*.175f,shaded?0:a[8]*.22f,g_frame*.016667f);
  int *opt=current.advanced;
- int mapped=opt[1]&&sunMap.frame==g_frame&&sunMap.draws&&target==sunMap.target;
- glUniform4f(glGetUniformLocation(p,"light"),a[4]*.083f*or2_sun,a[6]*.09f*or2_bloom,a[7],mapped?1.f:0.f);
+ int mapped=!shaded&&opt[1]&&sunMap.frame==g_frame&&sunMap.draws&&target==sunMap.target;
+ glUniform4f(glGetUniformLocation(p,"light"),solids?0:a[4]*.083f*or2_sun,solids?0:a[6]*.09f*or2_bloom,solids?0:a[7],mapped?1.f:0.f);
  if(n==2&&mapped){glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,sunMap.tex);}
- glUniform4f(glGetUniformLocation(p,"advanced"),opt[0]*.165f,mapped?1.f/sunMap.size:0,
+ glUniform4f(glGetUniformLocation(p,"advanced"),solids?0:opt[0]*.165f,mapped?1.f/sunMap.size:0,
               .21f*opt[2]+.12f,coast.valid);
  glBegin(GL_QUADS);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(1,1);glVertex2f(-1,1);glEnd();
  return 1;
@@ -229,7 +240,7 @@ static void advancedProbe(GLuint target){
 static void flowReset(void);
 static void flowCapture(GLuint target);
 static int taDrawGhost(void);
-static void coastDraw(void){
+static void coastDraw(int solids){
  static unsigned last=~0u;
  if((last==g_frame&&!photoPass)||!inRace()||coast.status<0)return;
  GLint target,vp[4],read,old,unpack,unit,sampler=0;
@@ -244,7 +255,10 @@ static void coastDraw(void){
  glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE,&kind);
  glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_CUBE_MAP_FACE,&face);
  if(kind!=GL_TEXTURE||face)return;
- last=g_frame;motionCopy=0;
+ const int shaded=coastShaded(target);
+ if(solids&&shaded)return;
+ if(!solids)last=g_frame;
+ motionCopy=0;
  dlInit();
  int *a=current.fx,*opt=current.advanced,taa=opt[2],aa=a[5]&&!taa;
  if(!(a[0]|a[1]|a[3]|a[4]|aa|a[6]|a[7]|a[8]|opt[0]|opt[1]|opt[3]|taa|current.detail[3]|(current.detail[5]&&!photoPass))){
@@ -261,8 +275,8 @@ static void coastDraw(void){
  glColorMask(1,1,1,1);glPolygonMode(GL_FRONT_AND_BACK,GL_FILL);glActiveTexture(GL_TEXTURE0);
  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);
  if(g_frame%300==0&&getenv("OR2_PROBE"))fprintf(stderr,"[frustum] %u n %f f %f detail %d\n",g_frame,rdss(GVA(0x8713af0)),rdss(GVA(0x8713af4)),rd32(GVA(0x85a6260)));
- int masked=taa&&target==sunMap.target&&receiversStart(sceneDepth());
- sunReplay();if(masked)receiversEnd();refCheck(masked);
+ int masked=!shaded&&taa&&target==sunMap.target&&receiversStart(sceneDepth());
+ if(!shaded){sunReplay();if(masked)receiversEnd();refCheck(masked);}
  if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[receiver] %u %d GL %x\n",g_frame,masked,glGetError());
  coastInit(or2_w,or2_h);if(coast.status<0)goto restore;
  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);glReadBuffer(GL_COLOR_ATTACHMENT0);
@@ -274,9 +288,17 @@ static void coastDraw(void){
  }else{
   coastBind(1,D_Z);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,or2_w,or2_h);
  }
- if((a[4]||a[6]||a[8])&&!coastPass(1,D_GLOW,target,D_COLOR,D_COLOR,D_COLOR))goto restore;
- if((a[4]||a[8])&&!coastPass(6,D_POINT,target,D_COLOR,D_COLOR,D_GLOW))goto restore;
- if((a[0]||a[1]||a[8])&&!coastPass(0,D_AO,target,D_COLOR,D_COLOR,D_POINT))goto restore;
+ int point=(!solids&&a[4])||(!shaded&&a[8]);
+ if((point||(!solids&&a[6]))&&!coastPass(1,D_GLOW,target,D_COLOR,D_COLOR,D_COLOR))goto restore;
+ if(point&&!coastPass(6,D_POINT,target,D_COLOR,D_COLOR,D_GLOW))goto restore;
+ if(!shaded&&(a[0]||a[1]||a[8])&&!coastPass(0,D_AO,target,D_COLOR,D_COLOR,D_POINT))goto restore;
+ if(solids){
+  if(coastPass(COAST_SOLIDS,-1,target,D_COLOR,D_AO,D_LIGHT)){
+   shadedFrame=g_frame;shadedTarget=target;
+   if(getenv("OR2_PROBE")&&g_frame%30==0)fprintf(stderr,"[coast] opaque lighting f%u smoke %u GL %x\n",g_frame,rd32(GVA(0x85bf030)),glGetError());
+  }
+  goto restore;
+ }
  if((a[4]||a[6])&&!coastPass(7,D_LIGHT,target,D_COLOR,D_POINT,D_GLOW))goto restore;
  if(!coastPass(2,(aa||taa)?D_SCENE:-1,target,D_COLOR,D_AO,D_LIGHT))goto restore;
  if(taa){

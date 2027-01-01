@@ -95,8 +95,8 @@ static SDL_Haptic *attempt(void){
 #define SDL_JoystickGetDeviceInstanceID(ix) (retryFault==3?43:42)
 #define wtCanForce(ix) (retryFault!=4)
 """
-c += cut(wheel, "static SDL_Haptic *wtOpenSDL(", "static void wheelOpenAs(")
-c += cut(wheel, "static void wtHalt(Wheel *w){", "static WheelForces menuForces(")
+c += cut(wheel, "static int wtRefreshInput(", "static void wheelOpenAs(")
+c += cut(wheel, "static void wtHalt(Wheel *w){", "/* The board's own forces.")
 c += r"""
 static Wheel *reset(int model,int gain,int live){
  memset(wheels,0,sizeof wheels);
@@ -227,7 +227,11 @@ static HRESULT WINAPI acquireDI(IDirectInputDevice8W *d){acquires++;lost=0;retur
 static HRESULT WINAPI stateDI(IDirectInputDevice8W *d,DWORD size,LPVOID ptr){
  assert(size==sizeof(DIJOYSTATE2));((DIJOYSTATE2*)ptr)->lX=axisValue;return DI_OK;
 }
-static IDirectInputDevice8WVtbl deviceOps={.Poll=pollDI,.Acquire=acquireDI,.GetDeviceState=stateDI};
+static HRESULT WINAPI stopAllDI(IDirectInputDevice8W *d,DWORD cmd){
+ assert(cmd==DISFFC_STOPALL);
+ return stopFail?DIERR_INPUTLOST:DI_OK;
+}
+static IDirectInputDevice8WVtbl deviceOps={.Poll=pollDI,.Acquire=acquireDI,.GetDeviceState=stateDI,.SendForceFeedbackCommand=stopAllDI};
 static IDirectInputDevice8W testDevice={&deviceOps};
 static Wheel *native(int live){
  Wheel *w=reset(923,5,live);w->dev=NULL;w->control.method=WT_DIRECT;
@@ -316,6 +320,20 @@ static void outputTests(void){
   assert(wtNeedsMenuSpring(j&1,j&2,j&4,j&8,j&16,base)==(j==29));
  }
  puts("PASS paired R3/Link ID and HID usage, duplicate rejection and menu spring gates");
+ for(int j=0;j<32;j++)
+  assert(wtR3Select(j&1?WT_R3:WT_LINK,j&2?10:13,j&4,j&8?FEEL_PHYSICS:FEEL_ORIGINAL,j&16?WT_ENHANCED:WT_CLASSIC)==(j==27));
+ wtDefaults(&wt,WT_R3);
+ for(int dir=-1;dir<=1;dir++){
+  WheelFrame select={.menu=1,.force=defaults.force,.steering=dir*.25f};
+  WheelForces base=menuForces(&select,1000);
+  select.r3Select=1;
+  WheelForces spring=menuForces(&select,1000);
+  assert(spring.spring>base.spring&&!spring.constant&&!spring.sine&&!spring.race);
+  WTFilter filter={0};WTControl ctrl={.method=WT_ENHANCED};
+  WTMix r=wtMix(&filter,WT_R3,ctrl,&spring,select.steering,1000,1000,1,.05f,1);
+  assert((dir?dir*r.torque<0:r.torque==0)&&fabsf(r.torque)<=.05f);
+  select.force=0;assert(!menuForces(&select,1000).spring);
+ }
  testKD3Stage();
  WTControl prefs={.method=WT_DIRECT,.boost=2};
  wtKD3Only=1;wtSharedMethod=WT_ENHANCED;
@@ -353,6 +371,27 @@ static void outputTests(void){
  w=native(1);lost=1;wtMixSend(0,&in,4,.1f,now);assert(acquires==1&&written);
  lost=1;wtMixSend(0,&in,4,.1f,now);assert(acquires==1&&!written&&wheelCut.value);
  w=native(1);axisValue=32767;wtMixSend(0,&in,4,-.1f,now);assert(!written&&wheelCut.value);
+ for(int fault=0;fault<6;fault++){
+  w=native(1);in.race=1;
+  wtMixSend(0,&in,4,.1f,now);assert(written);
+  Uint32 sample=now;now+=5;axisValue=-20000;
+  if(fault==4)stopFail=1;
+  wtMixSend(0,&in,4,.1f,sample);
+  if(fault==4){assert(wheelCut.value&&w->pending);stopFail=0;wtRetryStops();continue;}
+  assert(!written&&w->waitingAxis&&!wheelCut.value);
+  axisValue=0;now+=5;wtMixSend(0,&in,4,.1f,sample);
+  assert(!written&&w->waitingAxis);
+  if(fault==1)now+=35;
+  if(fault==2)lost=1;
+  if(fault==3)in.race=0;
+  if(fault==5){axisValue=32767;wtMixSend(0,&in,4,.1f,now);assert(!written);now+=40;}
+  now+=5;wtMixSend(0,&in,4,.1f,now);
+  assert(!acquires&&!w->waitingAxis);
+  if(fault)assert(!written&&wheelCut.value);
+  else assert(written&&!wheelCut.value);
+ }
+ in.race=0;
+ puts("PASS DirectInput zero-force wait, stale frame, fresh match, timeout, lost input, mode exit and failed stop");
  for(int cause=0;cause<5;cause++){
   w=native(0);assert(wheelTest(0,1,6)==3&&written>0);
   now+=100;simulatedSteer=-2500;wtWatchTest();assert(written<0&&written>=-500);
@@ -486,6 +525,11 @@ static void transitionTests(void){
  assert(wheelCut.value);
  retryFault=polls=openCalls=cutKey=0;
  assert(!wtOpenSDL((SDL_Joystick*)(void*)w,0)&&!polls&&openCalls==1);
+ for(retryFault=0;retryFault<=5;retryFault++){
+  w=reset(300,5,0);polls=0;
+  assert(wtRefreshInput((SDL_Joystick*)(void*)w,0)==(retryFault<2)&&polls==1);
+ }
+ retryFault=cutKey=0;reset(300,5,0);
  puts("PASS G923: 100 resumes, zero reopens, fresh effect starts, failed stop, one bounded SDL retry and safety gates");
  for(int pid=0xb66d;pid<=0xb66f;pid++){
   assert(wheelUseX(0x044f,pid,1)&&!wheelUseX(0x044f,pid,0)&&!wheelUseX(0x044f,pid,2));

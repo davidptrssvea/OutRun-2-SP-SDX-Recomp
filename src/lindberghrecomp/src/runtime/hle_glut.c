@@ -17,6 +17,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <SDL_timer.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -185,7 +186,30 @@ static void h_set_joystick(CPU *c)       { g_cb.joystick = A32(0); RET(0); }
 /* ---- during the frame ---- */
 
 extern int or2_take_retry(void);
+/* Jennifer_VGA streams the preview slots in order. Only service an
+ * outstanding slot or a retry in START's file phase. Never advance the
+ * simulation, the start countdown or the link handshake here. */
+static void or2_service_load(CPU *c){
+ const uint32_t mode=rd32(GVA(0x8303cf4));
+ const int preview=mode==10;
+ if(preview){
+   const uint32_t car=rd32(GVA(0x824dac8));
+   if(car>=10 || rd32(GVA(0x834c3a0+4*car))!=1)return;
+ }else if(mode!=13 || rd32(GVA(0x8303cf8))!=15 || rd32(GVA(0x8303fe8))!=4)return;
+ CPU state=*c;
+ uint32_t arg=0;
+ const Uint32 start=SDL_GetTicks();
+ for(int i=0;i<(preview?7:23);i++){
+   /* FileLoad_Ctrl alone polls an unfinished ADX read. Run the file
+    * server first, then let the guest own uploads and completion. */
+   guest_call(c,0x0816c9c1,NULL,0); /* ADXT_ExecFsSvr */
+   guest_call(c,0x08122658,&arg,1); /* FileLoad_Ctrl */
+   if(SDL_GetTicks()-start>=(preview?3u:6u))break;
+ }
+ *c=state;
+}
 void or2_after_swap(CPU *c){
+ or2_service_load(c);
  if(!or2_take_retry())return;
  CPU saved=*c;
  // Jennifer_VGA: close the race events, reset the loader and re-enter START.
