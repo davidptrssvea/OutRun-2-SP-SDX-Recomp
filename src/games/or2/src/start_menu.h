@@ -1,6 +1,7 @@
 /* OutRun 2 SP launch screen. Render in 1280x720 logical coordinates at 3x. */
 #include <math.h>
 #include "../../../wheel_input.h"
+#define SLATE RGB(38,44,87)
 #define NAVY RGB(13,16,45)
 #define ICE RGB(128,235,248)
 #define GOLD RGB(255,209,71)
@@ -66,6 +67,30 @@ static void sunset_drive(HDC d){
 }
 enum { START, SPLIT, PROFILES, EDIT_NAME, STANDINGS };
 static int sub,row,vertical,keyboard,pads,bad,custom,focus,bestFive;
+/* The footer is separate from row selection. Nothing is fetched at startup. */
+static int coffeeHover,coffeeFailed;
+static int coffeeHit(int x,int y){
+ return sub==START&&x>=587&&x<900&&y>=669&&y<711;
+}
+static void coffeeLink(void){
+ if(probe||sub!=START)return;
+ coffeeFailed=SDL_OpenURL("https://ko-fi.com/sveakungen")<0;
+ coffeeHover=0;
+}
+static void coffeeLabel(HDC d){
+ COLORREF key=coffeeHover?GOLD:SLATE,ink=coffeeHover?NAVY:WHITE;
+ pause_fill(d,597,677,34,26,key);
+ label(d,604,679,16,1,ink,L"F2");
+ /* Enamel cup, handle and a small pixel heart. */
+ pause_fill(d,661,682,9,10,WHITE);
+ pause_fill(d,662,685,5,4,RGB(10,13,39));
+ pause_fill(d,643,681,20,13,WHITE);
+ pause_fill(d,645,694,16,2,WHITE);
+ pause_fill(d,642,698,23,2,coffeeHover?GOLD:ICE);
+ pause_fill(d,648,684,4,2,PINK);pause_fill(d,654,684,4,2,PINK);
+ for(int j=0;j<3;j++)pause_fill(d,648+2*j,686+2*j,10-4*j,2,PINK);
+ label(d,679,678,18,0,coffeeHover?GOLD:WHITE,L"Support my work on Ko-fi");
+}
 static wchar_t entry[LETTERS+1];
 static int fresh;
 static const wchar_t alphabet[]=L"ABCDEFGHIJKLMNOPQRSTUVWXYZÅÄÖ0123456789 ";
@@ -95,7 +120,6 @@ static void fit(HDC d,int x,int y,int sz,int width,COLORREF c,const wchar_t *s){
  }
  label(d,x,y,sz,1,c,s);
 }
-#define SLATE RGB(38,44,87)
 static void panel(HDC d,int x,int y,int w,int h,COLORREF c){
  pause_fill(d,x+8,y+8,w,h,RGB(55,20,73));pause_fill(d,x,y,w,h,NAVY);
  pause_fill(d,x,y,w,5,c);
@@ -254,6 +278,8 @@ static void draw(HDC d){
    sub==SPLIT?(row==3?L"← →   Best of 3 or 5     /     A   Start cup":row==2?L"One race with a rematch option":L"Choose the layout and controls"):
    sub==EDIT_NAME?L"Type a name or choose letters.  _   Space":
    sub==PROFILES?(row==3?L"Shared records are kept separately":L"← →   Select driver     /     A   Rename"):L"";
+ if(sub==START&&coffeeHover)hint=L"Help cover subscriptions and coding time.";
+ if(sub==START&&coffeeFailed)hint=L"Visit ko-fi.com/sveakungen in your browser.";
  if(bad)hint=keyboard?L"Connect a gamepad for Player 1.":L"Connect two pads or choose Keyboard.";
  if(saveFailed||readOnly)hint=readOnly?L"Profile file unreadable. Session only.":L"Save failed. Changes in memory only.";
  if(*hint)label(d,78,sub==STANDINGS?625:610,19,0,bad||readOnly||saveFailed?GOLD:ICE,hint);
@@ -263,6 +289,7 @@ static void draw(HDC d){
  else if(wtActive)swprintf(s,128,L"WHEEL   /   P%d   /   GAME FFB OFF",sub==SPLIT&&!keyboard?wt.seat+1:1);
  else swprintf(s,128,L"W    /    WHEEL SETUP");
  label(d,955,678,18,0,ICE,s);
+ if(sub==START)coffeeLabel(d);
 }
 static SDL_GameController *device[8];
 static void scan(void){
@@ -346,6 +373,7 @@ static int choose(int key){
 }
 #include "wheel_setup.h"
 static int menu(void){
+ coffeeHover=coffeeFailed=0;
  sub=cup.show?STANDINGS:START;row=bad=pads=0;
  SDL_SetMainReady();SDL_SetHint(SDL_HINT_WINDOWS_DPI_AWARENESS,"permonitorv2");
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"linear");
@@ -399,6 +427,9 @@ static int menu(void){
    else if(e.type==SDL_QUIT){action=0;break;}
    else if((e.type==SDL_JOYDEVICEADDED||e.type==SDL_JOYDEVICEREMOVED)&&wtActive&&*wt.box){scan();dirty=1;}
    else if(wtBoxEvent(&e))continue;
+   else if(e.type==SDL_WINDOWEVENT&&(e.window.event==SDL_WINDOWEVENT_LEAVE||e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)){
+     coffeeHover=0;dirty=1;
+   }
    else if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)dirty=1;
    else if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED){scan();dirty=1;}
    else if(e.type==SDL_TEXTINPUT&&sub==EDIT_NAME){
@@ -409,6 +440,7 @@ static int menu(void){
    }else if(e.type==SDL_KEYDOWN&&!e.key.repeat){
      SDL_Keycode b=e.key.keysym.sym;
      k=b==SDLK_DOWN?'D':b==SDLK_UP?'U':b==SDLK_LEFT?'L':b==SDLK_RIGHT?'R':b==SDLK_RETURN||b==SDLK_KP_ENTER||b==SDLK_SPACE?'E':b==SDLK_ESCAPE?'Q':0;
+     if(b==SDLK_F2&&sub==START&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI|KMOD_SHIFT))){coffeeLink();dirty=1;continue;}
      if(b==SDLK_w&&sub==START){row=3;k='E';}
      if(sub==EDIT_NAME){
        if(b==SDLK_BACKSPACE)k='X';
@@ -426,12 +458,16 @@ static int menu(void){
      if(!latch[a]&&abs(v)>21000){latch[a]=1;k=a?(v>0?'D':'U'):(v>0?'R':'L');}
    }else if(e.type==SDL_MOUSEMOTION||e.type==SDL_MOUSEBUTTONDOWN){
      int click=e.type==SDL_MOUSEBUTTONDOWN;
-     int i=hit((click?e.button.x:e.motion.x)/3,(click?e.button.y:e.motion.y)/3);
+     int x=(click?e.button.x:e.motion.x)/3,y=(click?e.button.y:e.motion.y)/3;
+     int hover=coffeeHit(x,y);
+     if(hover!=coffeeHover){coffeeHover=hover;dirty=1;}
+     if(click&&hover&&e.button.button==SDL_BUTTON_LEFT){coffeeLink();dirty=1;continue;}
+     int i=hit(x,y);
      if(i>=0&&row!=i){row=i;if(sub==PROFILES&&row<2)focus=row;dirty=1;bad=0;}
      if(click&&i>=0&&e.button.button==SDL_BUTTON_LEFT)k='E';
      if(click&&e.button.button==SDL_BUTTON_RIGHT)k='Q';
    }
-   if(k){action=choose(k);dirty=1;}
+   if(k){coffeeHover=coffeeFailed=0;action=choose(k);dirty=1;}
    if(action==3){
      wtBoxClose();
      int r=wtSetup(d,renderer,tex,pixels);
