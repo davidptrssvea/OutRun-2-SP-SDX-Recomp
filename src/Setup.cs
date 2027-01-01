@@ -131,7 +131,7 @@ sealed class Setup:Form {
    string input=path.Text;
    if(String.IsNullOrWhiteSpace(input)&&File.Exists(Kit.Installer))
     Work(()=>Kit.Doctor(),"Verified game files, settings and graphics driver.");
-   else Work(()=>Kit.Verify(Kit.Find(input),null),"Original files verified.");
+   else Work(()=>Kit.Status(Kit.CheckSource(input)),"");
   });
   LabelAt(new Label(),"02    DISPLAY & GRAPHICS",34,260,750,26,gold);
   Choices(display,"DISPLAY",34,214,Screen.AllScreens.Select((s,i)=>(i+1)+"   /   "+s.Bounds.Width+" x "+s.Bounds.Height).ToArray(),Kit.Number(Kit.Monitor,0));

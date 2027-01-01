@@ -50,13 +50,16 @@ static class Kit {
     CheckRoot();
     Require(File.Exists(Installer),"No local installation. Use Build & install first.");
     Require(Ready,Issue());
-    PlainTree(Bin);Verify(Game,null);
+    PlainTree(Bin);Verify(Game,null,false);
     Run(Path.Combine(Bin,"or2.exe"),"Jennifer_VGA --check-profile",Game);
     Graphics();
     Status("Verified game files, runtime, settings and graphics driver.");
  }
  static string Hash(string file){
-    using(var h=SHA256.Create())using(var stream=File.OpenRead(file))
+    using(var stream=File.OpenRead(file))return Hash(stream);
+ }
+ static string Hash(Stream stream){
+    using(var h=SHA256.Create())
         return BitConverter.ToString(h.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
  }
  static void Require(bool good,string message){if(!good)throw new IOException(message);}
@@ -137,9 +140,53 @@ static class Kit {
     }
     throw new IOException(@"Missing Jennifer_VGA. Choose the extracted or2g, disk0 or Jennifer folder. A disc image or ZIP alone cannot be used.");
  }
- internal static void Verify(string dir,string dest){
+ // SDX 1.003 uses LF or CRLF except for this one mixed shader. Line numbers
+ // are one-based. Never decode the text or add a missing final newline.
+ static readonly int[] MixedCrlf={50,58,65,85,86,87,88,89,90,91,92,93,94,95};
+ static byte[] RestoreShader(string file,string rel,long size,string sha){
+    if(!rel.StartsWith("shader/",StringComparison.Ordinal)||
+       !(rel.EndsWith(".fp",StringComparison.Ordinal)||rel.EndsWith(".vp",StringComparison.Ordinal)||
+         rel.EndsWith(".txt",StringComparison.Ordinal))||size<=0||size>65536)return null;
+    byte[] input;
+    using(var stream=File.OpenRead(file)){
+      if(stream.Length*2<size||stream.Length>size*2)return null;
+      using(var reader=new BinaryReader(stream))input=reader.ReadBytes((int)stream.Length);
+    }
+    var lf=new List<byte>(input.Length);
+    for(int i=0;i<input.Length;i++){
+      byte b=input[i];
+      if(b==0)return null;
+      if(b==13){
+        if(i+1<input.Length&&input[i+1]==10)i++;
+        b=10;
+      }
+      lf.Add(b);
+    }
+    if(lf.Count>size)return null;
+    bool mixed=rel=="shader/vs/vs_test3.vp",crlf=lf.Count<size;
+    using(var candidate=new MemoryStream((int)size)){
+      int line=0;
+      foreach(byte b in lf){
+        if(b==10){
+          line++;
+          if(mixed?Array.IndexOf(MixedCrlf,line)>=0:crlf)candidate.WriteByte(13);
+        }
+        candidate.WriteByte(b);
+      }
+      candidate.Position=0;
+      return candidate.Length==size&&Hash(candidate)==sha?candidate.ToArray():null;
+    }
+ }
+ internal static string CheckSource(string input){
+    int count=Verify(Find(input),null,true);
+    return count==0?"Original files verified.":
+      "Verified. Install will restore line endings in "+count+" shader file"+(count==1?"":"s")+
+      " in the local copy. Your dump stays unchanged.";
+ }
+ // Source checks can preview a repair. An installed copy must match on disk.
+ internal static int Verify(string dir,string dest,bool allowLineEndings){
     var rows=File.ReadAllLines(Path.Combine(Root,"game.lock"));
-    int n=0;
+    int n=0,restored=0;
     foreach(string line in rows.OrderBy(x=>x.EndsWith(" Jennifer_VGA")?0:1)){
       string[] col=line.Split(new[]{' '},3);
       string rel=col[2],f=Child(dir,rel);
@@ -151,11 +198,23 @@ static class Kit {
         copy=Child(dest,rel);Directory.CreateDirectory(Path.GetDirectoryName(copy));File.Copy(f,copy);
         File.SetAttributes(copy,FileAttributes.Normal);
       }
-      Require(new FileInfo(copy).Length==Int64.Parse(col[1])&&Hash(copy)==col[0],
-       rel=="Jennifer_VGA"?"Unsupported revision. Select the unmodified SDX 1.003 Jennifer_VGA.":"Wrong file: "+rel+". Restore the original SDX 1.003 file.");
+      long size=Int64.Parse(col[1]);
+      if(new FileInfo(copy).Length!=size||Hash(copy)!=col[0]){
+        byte[] fixedBytes=allowLineEndings?RestoreShader(copy,rel,size,col[0]):null;
+        Require(fixedBytes!=null,rel=="Jennifer_VGA"?"Unsupported revision. Select the unmodified SDX 1.003 Jennifer_VGA.":
+          "Wrong file: "+rel+". "+(allowLineEndings?"Restore the original SDX 1.003 file.":"Select the original dump and rebuild to repair."));
+        // File.Copy above creates a new staging file and refuses to overwrite.
+        if(dest!=null){
+          File.WriteAllBytes(copy,fixedBytes);
+          Require(new FileInfo(copy).Length==size&&Hash(copy)==col[0],"Failed to verify restored shader: "+rel);
+          Report("Restored shader line endings in staging: "+rel);
+        }
+        restored++;
+      }
       n++;if(n%100==0||n==rows.Length)Status("Verified "+n+" / "+rows.Length+" files");
     }
     Require(n==2063,"Incomplete release manifest. Extract a fresh kit.");
+    return restored;
  }
  internal static void Report(string line){
     lock(Data)File.AppendAllText(Path.Combine(Data,"setup.log"),line+Environment.NewLine);
@@ -430,7 +489,7 @@ static class Kit {
     Directory.CreateDirectory(work);
     try{
       string staging=Path.Combine(work,@"test\disk0\Jennifer"),newBin=Path.Combine(work,"win64");
-      Verify(source,staging);
+      int restored=Verify(source,staging,true);
       foreach(string d in new[]{"rankingdata","recordedata","shader/fs/out","shader/fs/psd"})Directory.CreateDirectory(Path.Combine(staging,d));
       Tools(work,cache);
       string tool=Path.Combine(work,@"mingw64\bin\python.exe");
@@ -450,7 +509,7 @@ static class Kit {
         Require(Directory.GetFileSystemEntries(Bin).All(f=>File.Exists(f)&&names.Contains(Path.GetFileName(f))),
           @"Keep personal files outside Local\win64. Move extra items before upgrading.");
       }
-      Commit(work,staging,newBin,source!=Game,screen,ref keep);
+      Commit(work,staging,newBin,source!=Game||restored>0,screen,ref keep);
     }finally{if(!keep)Clean(work);}
     Status("Ready to drive");
  }
@@ -467,7 +526,7 @@ static class Start {
    using(var guard=new Mutex(false,@"Local\SDXPortableSetup")){
     if(!guard.WaitOne(0))throw new IOException("Close the running game or setup and try again.");
     try{
-     if(args.Length>0&&args[0]=="--check"){Kit.Verify(Kit.Find(args[1]),null);return 0;}
+     if(args.Length>0&&args[0]=="--check"){Console.WriteLine(Kit.CheckSource(args[1]));return 0;}
      Directory.CreateDirectory(Kit.Data);
      Kit.Status=s=>{if(!s.StartsWith("Compiled ")&&!s.StartsWith("Linking "))Kit.Report(s);};
      // Arcade passes --setup only for Open game settings. Shift is a

@@ -177,3 +177,4 @@
 !/SDL2-LICENSE.txt
 !/src/ffb_lab.c
 !/src/check_ffb_lab.py
+!/src/check_verify.py
