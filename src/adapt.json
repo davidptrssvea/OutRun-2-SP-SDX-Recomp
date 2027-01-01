@@ -702,7 +702,7 @@
     6923,
     6923,
     [
-     "    {extern void or2_cue_bank(unsigned,unsigned);or2_cue_bank(R_ebx,R_edi);}\n"
+     "    {extern void or2_cue_bank(unsigned,unsigned,unsigned);or2_cue_bank(R_ebx,R_edi,R_edx);}\n"
     ]
    ],
    [

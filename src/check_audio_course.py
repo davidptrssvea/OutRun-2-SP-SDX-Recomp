@@ -46,6 +46,7 @@ code += section(config,"static unsigned packLevels(","static void or2_params(")
 code += section(glut,"static void or2_service_load(","void or2_after_swap(")
 code += section(host,"static unsigned courseLate,courseBudget;","/* The renderer may finish")
 code += section(sound,"typedef struct {float z[2][2][2];} MotorEQ;","static void mix(")
+code += section(sound,"enum { HIT_REBOUND=", "/* SoundPlay selects")
 code += section(sound,"static float crowdLevel(","void or2_road_motion(")
 code += r"""
 static double response(double freq) {
@@ -60,6 +61,31 @@ static double response(double freq) {
     return 10*log10(b/a);
 }
 int main(void){
+    for(unsigned bank=0;bank<=8;bank++)for(unsigned cue=0;cue<=255;cue++){
+        int bus=cue_bus(bank,cue);
+        assert(bus>=0 && bus<MIX_BUSES);
+        if(bank!=1){
+            assert(bus==((bank==3||bank==4||bank==5||bank==6||bank==8)?3:2));
+            continue;
+        }
+        switch(cue){
+        case 31: case 32: assert(bus==HIT_REBOUND);break;
+        case 10: case 11: case 12: case 13: case 14: case 15: case 33:
+            assert(bus==HIT_CAR);break;
+        case 20: case 21: case 22: case 37: case 38: case 39: case 40:
+        case 41: case 42: case 43: case 44: case 45: case 46: case 47:
+        case 48: case 54: case 55: case 62: assert(bus==HIT_LAYER);break;
+        default: assert(bus==2);
+        }
+    }
+    for(int fx=0;fx<=100;fx++){
+        float g[MIX_BUSES]={.90f,1.35f,fx*.01f,1,.6f,.7f,.8f};
+        float orig[7];memcpy(orig,g,sizeof orig);
+        impact_levels(g);
+        assert(!memcmp(orig,g,sizeof orig));
+        assert(g[HIT_REBOUND]==g[2]*2.24f && g[HIT_CAR]==g[2]*1.585f && g[HIT_LAYER]==g[2]*1.259f);
+    }
+    puts("PASS 2304 cue routes, 101 effect levels including mute and unchanged non-impact gains");
     for(int motor=0;motor<=200;motor++)for(int bits=0;bits<8;bits++){
         int music=(bits&1)?100:0,fx=(bits&2)?85:0,voice=(bits&4)?95:0;
         ORSettings o={0};

@@ -93,6 +93,7 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 * **Pause → Audio mixer → Sound balance** offers **Arcade** (90% music and 135% engine) and **Classic** (100% each). Choose **Apply settings** to save. Arcade is the starting point for new profiles. Existing mixes keep their saved values. The preset changes only music and engine levels.
 * **Engine volume** runs from 0 to 200% in 5% steps. At 100% the engine keeps its original gain. Adjusting either fader independently can show **Custom**. Both seats share the mix in Split Screen.
+* **Collision sounds.** Rebounds, car impacts and layered barrier hits now have separate gains. The Effects slider controls all three. Engine, music, voices, tyre squeal and continuous scraping retain their previous levels.
 * **Music continuity.** The player now reports the beginning of the ring buffer when a block ends on the wrap point. This prevents a repeated refill roughly every 54.6 seconds with 44.1 kHz songs and 1,024-frame output. A 5 Hz filter removes the steady bias in the original music stream.
 * **Enhanced water** keeps the original reflection direction and colour. Animated ripples now vary the brightness of the reflection. Colour grading remains a separate setting.
 

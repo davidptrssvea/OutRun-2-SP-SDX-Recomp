@@ -76,13 +76,31 @@ static float    g_io[8] = { 1, 1, 1, 1, 1, 1, 1, 1 };
 #ifdef HAVE_MIXER
 static SDL_mutex *g_lock;
 static SDL_atomic_t busGain[5],songActive;
-static SDL_atomic_t voiceMask[32];
+static SDL_atomic_t cueBus[32];
+enum { HIT_REBOUND=7, HIT_CAR, HIT_LAYER, MIX_BUSES };
+/* SDX 1.003 bank 1. CwReboundStatus shares cue 32 with car hits.
+   The wall table layers material noise over the heavy impact.
+   PlayWall scrapes and PlaySkid loops use separate ICS players. */
+static int cue_bus(unsigned bank,unsigned cue){
+ if(bank==1){
+  if(cue==31||cue==32)return HIT_REBOUND;
+  if((cue>=10&&cue<=15)||cue==33)return HIT_CAR;
+  if((cue>=20&&cue<=22)||(cue>=37&&cue<=48)||cue==54||cue==55||cue==62)return HIT_LAYER;
+ }
+ return ((bank>=3&&bank<=6)||bank==8)?3:2;
+}
+static void impact_levels(float *gain){
+ /* +7, +4 and +2 dB before the existing master soft knee. */
+ gain[HIT_REBOUND]=gain[2]*2.24f;
+ gain[HIT_CAR]=gain[2]*1.585f;
+ gain[HIT_LAYER]=gain[2]*1.259f;
+}
 /* SoundPlay selects one of 32 reusable cue players. Bank 3..6 and
    bank 8 are the five VOICE sheets of SDX 1.003. */
-void or2_cue_bank(unsigned player,unsigned bank){
+void or2_cue_bank(unsigned player,unsigned bank,unsigned cue){
  if(player<32){
-  SDL_AtomicSet(&voiceMask[player],(bank>=3&&bank<=6)||bank==8);
-  if(getenv("OR2_PROBE"))fprintf(stderr,"[cue] player %u bank %u owner %x\n",player,bank,rd32(GVA(0x085a56e0)+4*player));
+  SDL_AtomicSet(&cueBus[player],cue_bus(bank,cue));
+  if(getenv("OR2_PROBE"))fprintf(stderr,"[cue] player %u bank %u owner %x cue %u\n",player,bank,rd32(GVA(0x085a56e0)+4*player),cue);
  }
 }
 void or2_mix_levels(int music,int engine,int fx,int voice,int skid){
@@ -128,7 +146,10 @@ static int voice_bus(uint32_t user){
    if(owner&&owner==rd32(GVA(0x085a5768)))return 6;
    if(owner&&(owner==rd32(GVA(0x085a5770))||owner==rd32(GVA(0x085a5774))))return 5;
    for(int i=0;owner&&i<32;i++)
-    if(owner==rd32(GVA(0x085a56e0)+i*4))return SDL_AtomicGet(&voiceMask[i])?3:2;
+    if(owner==rd32(GVA(0x085a56e0)+i*4)){
+     int bus=SDL_AtomicGet(&cueBus[i]);
+     return bus?bus:2;
+    }
    /* SDX PlaySkid uses ICS player 3. Players 4/5 handle the road
       surface and must remain audible with tyre squeal turned down. */
    if(owner&&owner==rd32(GVA(0x085a576c)))return 4;
@@ -253,12 +274,13 @@ static void mix(void *ud, Uint8 *stream, int len)
     mixed_frames += (unsigned)frames;
     memset(stream, 0, (size_t)len);
     LOCK();
-    float gain[7];for(int i=0;i<5;i++)gain[i]=SDL_AtomicGet(&busGain[i])*.01f;
+    float gain[MIX_BUSES];for(int i=0;i<5;i++)gain[i]=SDL_AtomicGet(&busGain[i])*.01f;
     int opening=100-SDL_AtomicGet(&roadMute);
     gain[5]=gain[2]*opening*.01f;
     static float crowd=1.f;
     crowd=crowdLevel(crowd,opening,frames);
     gain[6]=gain[2]*crowd;
+    impact_levels(gain);
     radioMix(out,frames,gain[0]*.63f);
     if(!SDL_AtomicGet(&songActive))gain[0]=gain[2];
     else if(deck.wanted)gain[0]=0;
