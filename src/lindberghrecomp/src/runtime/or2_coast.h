@@ -130,8 +130,8 @@ static void coastBind(int unit,int id){
    Sample the original D24 plane there with a private nearest sampler.
    The final resolve writes to the game FBO, so never bind it there. */
 static GLuint coastDepth,coastNearest;
-static GLuint sceneDepth(void){
- if(!split_id||!GLEW_VERSION_4_5)return 0;
+static GLuint sceneDepthTexture(void){
+ if(!GLEW_VERSION_4_5)return 0;
  GLint name=0,level=0,type=0,bits=0,w=0,h=0;
  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&name);
  glGetFramebufferAttachmentParameteriv(GL_READ_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_LEVEL,&level);
@@ -152,6 +152,7 @@ static GLuint sceneDepth(void){
  }
  return name;
 }
+static GLuint sceneDepth(void){return split_id?sceneDepthTexture():0;}
 /* Depth describes the opaque scene. Apply occlusion and shadows before
    blending smoke, but still antialias and grade the complete image. */
 static GLuint shadedTarget;
@@ -282,7 +283,15 @@ static void coastDraw(int solids){
  coastInit(or2_w,or2_h);if(coast.status<0)goto restore;
  glBindFramebuffer(GL_READ_FRAMEBUFFER,target);glReadBuffer(GL_COLOR_ATTACHMENT0);
  coastBind(0,D_COLOR);glCopyTexSubImage2D(GL_TEXTURE_2D,0,0,0,0,0,or2_w,or2_h);
- coastDepth=(taa||dlActive())?sceneDepth():0;
+ /* The final native TAA passes only sample depth in intermediate
+    framebuffers. Use the same D24 plane and nearest/clamp sampler
+    directly. Keep the independent depth copy for opaque lighting,
+    which writes into the framebuffer that owns the depth attachment. */
+ int directDepth=!split_id&&!solids&&taa&&native120()&&current.refresh&&
+                 or2_w==3840&&or2_h==2160;
+ coastDepth=directDepth?sceneDepthTexture():(taa||dlActive())?sceneDepth():0;
+ if(directDepth&&getenv("OR2_PROBE")&&g_frame%300==0)
+  fprintf(stderr,"[native120] direct depth %u f%u\n",coastDepth,g_frame);
  if(coastDepth){
   glGetIntegeri_v(GL_SAMPLER_BINDING,1,&sampler);
   glBindSampler(1,coastNearest);

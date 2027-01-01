@@ -16,7 +16,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def measure(path, frequency):
+def measure(path, frequency, strict=False):
     log = path.with_suffix(".log").read_text(errors="replace")
     matches = re.findall(r"\[native120\] f\d+ ops (\d+) indexed (\d+)/(\d+) moved (\d+) world (\d+) history (\d+) GL (\w+)", log)
     require(len(matches) >= 3, "Missing geometry telemetry")
@@ -51,14 +51,34 @@ def measure(path, frequency):
           f"{hz:.3f} Hz   {fps:.3f} FPS   "
           f"p99 {intervals[ceil(.99*len(intervals))-1]:.3f} ms   "
           f"max {max(intervals):.3f} ms   >12.5 ms {sum(i>12.5 for i in intervals)}")
+    if all(len(row) == 13 for row in rows):
+        calls = [(b[12]-a[12])*1000/frequency for a, b in zip(rows, rows[1:])]
+        print(f"  First 120 intervals max {max((b[2]-a[2])*1000/frequency for a, b in zip(rows[:120], rows[1:121])):.3f} ms"
+              f"   Longest interval between Present calls {max(calls):.3f} ms")
+    if strict:
+        require("incomplete f" not in log and len(rows) == 2*len(ticks) and rows[-1][1] == 1,
+                "Missing geometry sample")
+        require(all(a[3]+1 == b[3] for a, b in zip(rows, rows[1:])),
+                "DXGI presentation counter skipped or stalled")
+        require(any(f"[output] {size} into {size}" in log
+                    for size in ("3840x2160", "3840x1080", "1920x2160")),
+                "Expected a native 4K frame or a half-screen seat")
+        require("TAA 3 history 1 GL 0" in log, "No active TAA Strong history")
+        require(abs(hz-60) < .1 and abs(fps-120) < .1, "Off-rate physics or rendering")
+        require(intervals[ceil(.99*len(intervals))-1] < 9 and intervals[-1] < 12.5,
+                "Frame pacing outside the test budget")
     return [t[9] for t in ticks]
 
 
 if __name__ == "__main__":
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit("Usage: python check_native120.py p1.csv [p2.csv]")
+    args = sys.argv[1:]
+    strict = args[:1] == ["--strict"]
+    if strict:
+        args = args[1:]
+    if len(args) not in (1, 2):
+        raise SystemExit("Usage: python check_native120.py [--strict] p1.csv [p2.csv]")
     hz = ctypes.c_longlong()
     require(ctypes.windll.kernel32.QueryPerformanceFrequency(ctypes.byref(hz)), "No QPC")
-    packets = [measure(Path(name), hz.value) for name in sys.argv[1:]]
+    packets = [measure(Path(name), hz.value, strict) for name in args]
     if len(packets) == 2:
         require(packets[0][0] and packets[0] == packets[1], "Different seat packet sequences")

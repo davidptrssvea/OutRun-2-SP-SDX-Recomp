@@ -2688,6 +2688,7 @@ void sdx_render_sample(void (*marker)(unsigned))
     Arr live[ARR_COUNT];
     memcpy(live,g_arr,sizeof live);
     CPU cpu = {0};
+    int reflectionFace = 0;
     for (unsigned i=0;i<g_nops;i++) {
         Op *o = &g_ops[i];
         if (o->kind == OP_SDX_MARKER) { marker(o->n); continue; }
@@ -2697,6 +2698,19 @@ void sdx_render_sample(void (*marker)(unsigned))
         } else if (o->kind == OP_UNMAP) {
             glBufferSubData(o->target,0,(GLsizeiptr)o->n,G2H(o->va));
         } else {
+            /* The SDX cube faces are offscreen passes with no midpoint
+             * transforms or TAA. Reuse this tick's completed reflection.
+             * Replay all state changes and attachment transitions. */
+            int kind = cls(o->id)->kind;
+            if (kind == K_BINDFB && rd32(o->va) != GL_READ_FRAMEBUFFER)
+                reflectionFace = 0;
+            if (kind == K_FBTEX2D && rd32(o->va) != GL_READ_FRAMEBUFFER &&
+                rd32(o->va+4) == GL_COLOR_ATTACHMENT0) {
+                unsigned face = rd32(o->va+8);
+                reflectionFace = face >= GL_TEXTURE_CUBE_MAP_POSITIVE_X &&
+                    face <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z && rd32(o->va+12);
+            }
+            if (reflectionFace && (kind == K_CLEAR || is_draw(kind))) continue;
             cpu.esp = o->va;
             o->fn(&cpu);
         }

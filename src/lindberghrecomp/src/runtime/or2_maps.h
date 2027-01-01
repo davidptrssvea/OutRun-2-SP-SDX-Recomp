@@ -312,7 +312,10 @@ void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
  if(nativeAA)dlObjectDraw(mode,count,type,indices);
  if((taa||nativeAA)&&glViewportIndexedf){
   static const float jit[4][2]={{-.375f,.125f},{.125f,.375f},{.375f,-.125f},{-.125f,-.375f}};
-  const float *j=nativeAA?dlShift():jit[g_frame&3];
+  /* Each stream keeps the original four-sample TAA footprint. Rotate
+     the midpoint sequence so the grid and camera cuts get two distinct
+     subpixel samples even when there is no previous camera. */
+  const float *j=nativeAA?dlShift():jit[(g_frame+samplePass)&3];
   glViewportIndexedf(0,j[0],j[1],or2_w,or2_h);
   glDrawElements(mode,count,type,indices);
   glViewport(0,0,or2_w,or2_h);goto finish;

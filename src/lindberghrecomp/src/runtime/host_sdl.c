@@ -1866,7 +1866,7 @@ static void waitDeadlineLead(Uint64 next,Uint64 lead){
 static void waitDeadline(Uint64 next){
     waitDeadlineLead(next,split_id?500:1000);
 }
-static Uint64 nextDeadline(void)
+static Uint64 nextDeadlineWithLead(int soloGridLead)
 {
     static int off = -1;
     if (off < 0) off = env_int("LINDBERGH_UNPACED", 0) != 0;
@@ -1878,12 +1878,38 @@ static Uint64 nextDeadline(void)
         splitTick=0;
         if(tick&&tick<=now+period*2)next=tick;
     }
+    /* The loading screens finish independently. On entry, time the first
+       pair from the later seat's ready time so P2 won't jump back onto
+       P1's clock on the second pair. No barrier during driving. */
+    static int doubled;
+    if(flowDouble && !doubled && native120()){
+        Uint64 ready = now;
+        if(pair && serial>0){
+            int me=split_id-1,peer=1-me;
+            InterlockedExchange64(&pair->firstReady[me],(LONG64)now);
+            InterlockedExchange(&pair->firstPacket[me],serial);
+            while(pair->firstPacket[peer]<serial && !pair->quit &&
+                  SDL_GetPerformanceCounter()-now<period*2)SwitchToThread();
+            if(pair->firstPacket[peer]==serial){
+                Uint64 other=(Uint64)InterlockedCompareExchange64(&pair->firstReady[peer],0,0);
+                if(other>ready)ready=other;
+            }
+        }
+        now=SDL_GetPerformanceCounter();
+        /* Solo can overlap the next scene with the first pair during
+           grid loading. Allow up to four tick periods of driver startup
+           before the first Present. Subsequent pairs keep normal timing. */
+        next=ready+(soloGridLead?period*8:period/2);
+        if(next<now)next=now;
+    }
+    doubled=flowDouble;
     if (!next || now > next + period) next = now;      /* first frame, or fell behind: no catching up */
     Uint64 target=next;
     next += period;
     if(split_id==1)splitTick=next;
     return target;
 }
+static Uint64 nextDeadline(void){return nextDeadlineWithLead(0);}
 static void pace(void){waitDeadline(nextDeadline());}
 
 /* Shared worker: guest ABI snapshots, state filtering, one-frame overlap. */
@@ -3451,8 +3477,16 @@ static void host_frame_done(void)
     {
         static int after = -1;
         if (after < 0) after = env_int("LINDBERGH_EXIT_AFTER", 0);
-        if (after && g_frame >= (unsigned)after) {
+        /* Split peers can enter the race on different local frame numbers.
+           For QA, stop after the same exchanged packet on both processes. */
+        static int lastPacket = -1;
+        if(lastPacket<0)lastPacket=pair&&getenv("OR2_PROBE")&&getenv("OR2_QA_CFG")?
+            env_int("OR2_EXIT_PACKET",0):0;
+        if ((after && g_frame >= (unsigned)after) || (lastPacket>0 && serial>=lastPacket)) {
             glq_drain();
+#ifndef LINDBERGH_VULKAN
+            if(flip.probe)finishFull();
+#endif
             fprintf(stderr, "[window] LINDBERGH_EXIT_AFTER: %u frames done\n", g_frame);
             exit(0);
         }
