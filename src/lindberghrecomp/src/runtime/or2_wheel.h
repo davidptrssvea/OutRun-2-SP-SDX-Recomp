@@ -188,7 +188,9 @@ static void wheelOpenAs(int slot,WTControl output){
  }
  fprintf(stderr,"[wheel] method %s / model %d / %d deg / minimum %d%% of limit %d%%\n",
     method==2?"Direct Drive":method?"Enhanced":"Classic",w->model,
-    wtDegrees(w->model,w->control),wtMinimum(w->model,w->control),wt.gain);
+    w->model==300&&wt.t300Arc?270:wtDegrees(w->model,w->control),wtMinimum(w->model,w->control),wt.gain);
+ if(w->model==300)fprintf(stderr,"[wheel] T300 270 mode %s / configured base %d deg / profile range %d%% / driver angle not queried\n",
+     wt.t300Arc?"on":"off",wt.t300Arc?wt.t300Arc:wtDegrees(300,w->control),wt.range);
  if(method==WT_DIRECT){
   SDL_SysWMinfo info;SDL_VERSION(&info.version);
   /* Closing SDL haptics also releases its input device. Refresh that
@@ -837,7 +839,12 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  feel.walls=c->walls;
  /* The slide often jumps just before the wall is reported. Its push replaces
     that knock, which has no true side. */
- if((hit||bump||wall)&&(!feel.impactAt||now-feel.impactAt>250||(wall&&!feel.flank))){
+ int accept=!feel.impactAt||now-feel.impactAt>250||(wall&&!feel.flank);
+ if(bump||wall)
+  fprintf(stderr,"[wheel] impact car %d wall %d / %s / previous %u ms / mix %.2f\n",
+    c->bumps,c->walls,accept?"new cue":"within 250 ms, previous cue retained",
+    feel.impactAt?now-feel.impactAt:0,impacts);
+ if((hit||bump||wall)&&accept){
   float side=jump<0?1:jump>0?-1:feel.impact>0?-1:1;
   if(s->method){
    /* Prefer an actual board knock. Otherwise use the slide change or the
@@ -997,6 +1004,8 @@ static int wheelStep(const WheelFrame *s,Uint32 now){
   if(b.page>=0&&b.next<wait)wait=b.next<1?1:b.next;
   if(s->source==FEEL_ORIGINAL){
    f=boardForces(s,&b);
+   if(s->race&&wt.t300Arc&&wheels[slot].model==300&&s->force>0&&f.spring>0)
+    f.assist=unit(share(s->force,defaults.force));
    /* Some selection pages publish no spring. Use the existing light
       menu force only for the active driver and never in a race. */
    if(wtNeedsMenuSpring(s->menu,s->race,slot==s->slot,s->method,s->force,f))
@@ -1273,6 +1282,10 @@ static void wheel_effects(void){
   if(reason!=prev){
    fprintf(stderr,"[wheel] race P%d / %s / source %d\n",slot+1,
      reason==1?"no active FFB device":reason==2?"focus lost or cut":reason==3?"reloading":"output enabled",s.source);
+   if(!reason)fprintf(stderr,"[wheel] race settings / model %d / source %d / output %d / limit %d%% / range %d%% / centre %d%% corner %d%% road %d%% / force %d vibration %d tyre %d\n",
+     wheels[slot].model,s.source,current.output.method,wtRaceCap(&wheels[slot]),
+     wt.t300Arc?27000/wt.t300Arc:wt.range,100+10*current.trim[0],100+10*current.trim[1],100+10*current.trim[2],
+     current.force,current.vibration,s.source==FEEL_ORIGINAL?0:current.tyreFeel);
    prev=reason;
   }
  }

@@ -1,4 +1,4 @@
-"""Exercise Wheel Test 19 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
+"""Exercise Wheel Test 19 T300 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
 Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
 No SDL library, game files, graphics driver or physical controller required.
 """
@@ -1028,6 +1028,23 @@ static void wt11Tests(void){
  printf("PASS WT11: %d rotation and option round trips, reversed asymmetric axis, T300 270 degrees\n",count);
  Wheel *w=reset(300,5,0);
  wt.mid=0;wt.left=-32768;wt.right=32767;wt.range=100;
+ assert(wtAngle(300,(WTControl){0},1)==540.f);
+ wt.t300Arc=1080;
+ for(int dir=-1;dir<=1;dir+=2){
+  assert(wtAngle(300,(WTControl){0},dir)==dir*135.f);
+  assert(wtAngle(WT_R3,(WTControl){0},dir)==dir*450.f);
+  for(int cap=5;cap<=100;cap+=5){
+   WTFilter filter={0};WheelForces stop={.race=1,.assist=1};
+   for(int j=0;j<=100;j++){
+    float pos=dir*.01f*j;
+    WTMix v=wtMix(&filter,300,(WTControl){0},&stop,pos,j*5,j*5,0,.01f*cap,0);
+    assert(fabsf(v.torque)<=.01f*cap&&(j<=90?v.torque==0:v.torque*dir<0));
+   }
+   stop.assist=0;assert(!wtMix(&filter,300,(WTControl){0},&stop,dir,600,600,0,cap*.01f,0).torque);
+  }
+ }
+ wt.t300Arc=0;
+ puts("PASS T300 arcade steering, signed soft stops, 5-100 percent caps, no assist and default 1080");
  current=draft=defaults;draft.output=(WTControl){.method=1,.rotation=7,.minimum=4};
  draft.force=6;opened=0;connected=1;simulatedSteer=12000;split_id=0;
  page=WHEEL_TUNE;row=6;wrongDevice=0;

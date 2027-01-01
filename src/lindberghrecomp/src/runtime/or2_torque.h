@@ -10,6 +10,7 @@ typedef struct {float torque,wave,period,axis,centering,road,limited;} WTMix;
 static float wtClamp(float x){return fmaxf(-1.f,fminf(1.f,x));}
 static float wtLimit(void){return wt.gain>0&&wt.gain<=20?wt.gain*.01f:0;}
 static float wtAngle(int model,WTControl o,float position){
+ if(model==300&&wt.t300Arc)return position*135.f;
  return position*wtDegrees(model,o)*.5f*wt.range*.01f;
 }
 /* Zero at rest. Ramp the friction compensation in over the first 6 degrees.
@@ -105,7 +106,10 @@ static WTMix wtMix(WTFilter *f,int model,WTControl o,const WheelForces *in,
    float speed=unit(in->pace),rate=unit(fabsf(f->velocity));
    damper*=1.f+.36f*o.damping*speed*(.35f+.65f*rate);
  }
- float lock=active?wtEndStop(pos,o.stop)*unit(in->assist)*k:0;
+ /* Optional T300 arcade travel. The soft stop stays inside the same
+    force budget. Never add force when the frame is stale or disabled. */
+ int arcade=model==300&&wt.t300Arc&&active;
+ float lock=active?wtEndStop(pos,arcade&&!o.stop?2:o.stop)*unit(in->assist)*k:0;
  if(lock!=0){
    /* Blend out outward loads as the configured game lock is reached. */
    float fade=unit((fabsf(pos)-.90f)*10.f);

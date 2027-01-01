@@ -281,6 +281,25 @@ static void t300Tests(void){
  setAxis(js,2,-32768);assert(wtTrigger(pad,0)==32767&&!wtTrigger(pad,1));
  setAxis(js,2,32767);setAxis(js,1,-32768);assert(!wtTrigger(pad,0)&&wtTrigger(pad,1)==32767);
  SDL_GameControllerClose(pad);
+ assert(!p.t300Arc);
+ d.p=p;d.line=3;d.model=300;
+ for(int k=1;k<=5;k++){
+  wtAdjust(&d,1);int arc=wtT300Arcs[k];
+  assert(d.p.t300Arc==arc&&d.p.range==100);
+  int limit=32767*270/arc;
+  assert(wtSteer(&d.p,limit)==32767&&wtSteer(&d.p,-32768*270/arc)==-32767);
+  assert(!wtSteer(&d.p,0)&&abs(wtSteer(&d.p,limit/2)-16384)<=4);
+  assert(wtSaveAt(g,&d.p,1));WTBank bank;assert(wtReadBank(g,&bank)&&bank.selected==1);
+  assert(bank.slot[1].t300Arc==arc&&!bank.slot[0].t300Arc&&bank.slot[0].gain==5&&bank.slot[1].gate[5]==6);
+ }
+ wtAdjust(&d,1);assert(!d.p.t300Arc&&wtSteer(&d.p,8192)<8200);
+ d.p.t300Arc=350;assert(!wtSaveAt(g,&d.p,1));
+ assert(wtSaveAt(g,&p,0));
+ SDL_FlushEvents(SDL_FIRSTEVENT,SDL_LASTEVENT);
+ key09(SDLK_t);key09(SDLK_UP);key09(SDLK_LEFT);key09(SDLK_RETURN);key09(SDLK_RETURN);
+ assert(wtSetup(dc,renderer,tex,pixels)==1&&wt.t300Arc==1080&&wt.gain==5);
+ assert(wtLoad(g,&p)&&p.t300Arc==1080&&p.gate[5]==6);
+ puts("PASS T300 270 arcade mode, W/T controls, five driver ranges, activation, isolation, save and reload");
  p.keys[0]=10;p.steerDead=3;p.gain=0;assert(wtSaveAt(g,&p,0));
  wtProfiles(slots,&d,g,4,ix);assert(d.stage==5&&d.saved&&d.p.keys[0]==10&&d.p.steerDead==3&&!d.p.gain);
  FILE *f=fopen(path,"w");assert(f);fputs("incomplete",f);fclose(f);

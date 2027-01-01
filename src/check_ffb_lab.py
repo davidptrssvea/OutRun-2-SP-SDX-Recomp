@@ -26,7 +26,7 @@ static int send(float torque){
 #define SDL_JoystickGetAxis(j,i) rawX
 #define wtCanForce(i) 1
 #define SDL_GetTicks() tick
-#define wtDIAxis(n,r) (*(r)=rawX+(readFault==2?5000:0),readFault!=1)
+#define wtDIAxis(n,r) (*(r)=readFault==4?0:readFault==5?-rawX:rawX+(readFault==2?5000:0),readFault!=1)
 #define wtDIWrite(n,t,l,now) (assert((l)==testLimit),native.running=1,native.lastStatus=1,send(t))
 #define wtDIStop(n) (stopped++,1)
 #define wtDIRelease(n) memset(n,0,sizeof *n)
@@ -152,6 +152,46 @@ int main(void){
   key(SDLK_t);assert(!proposed);
  }
  puts("PASS Distinct DirectInput errors: read, axis mismatch, effect write");
+ for(int reason=0;reason<=8;reason++){
+  resetLimit();failure=cut=held=active=stopAt=calls=priorTest=failed=0;
+  focus=attached=pressed=kind=1;model=300;method=NATIVE;stage=4;rawX=4555;
+  tick=0xfffffff0u;readFault=4;key(SDLK_SPACE);tick+=15;step();
+  assert(active&&waitingForX&&!calls&&!peak);
+  readFault=0;
+  if(reason==1)pressed=0;
+  if(reason==2)focus=0;
+  if(reason==3)attached=0;
+  if(reason==4)key(SDLK_F8);
+  if(reason==5)readFault=1;
+  if(reason==6)readFault=4;
+  if(reason==7)readFault=5;
+  if(reason==8)tick+=20;
+  for(int j=0;j<3;j++){tick+=10;step();}
+  if(!reason){
+   assert(active&&!waitingForX&&calls==3);
+   readFault=4;tick+=10;step();assert(failed&&!active&&calls==3);
+  }else assert(!active&&!calls&&!peak);
+ }
+ puts("PASS T300 initial zero X: match, release, focus, unplug, F8, read failure, timeout, opposite and late X");
+ resetLimit();kind=pressed=attached=focus=1;model=300;method=NATIVE;stage=4;
+ failure=cut=held=active=stopAt=calls=priorTest=failed=options=0;
+ rawX=2400;key(SDLK_SPACE);assert(!active&&!calls);
+ rawX=-7200;held=0;key(SDLK_SPACE);assert(!active&&!calls);
+ for(int i=0;i<7;i++)for(int s=0;s<2;s++){
+  resetLimit();kind=s;failure=cut=held=active=stopAt=calls=priorTest=failed=pressed=options=0;
+  focus=attached=1;model=300;method=NATIVE;stage=4;rawX=4555;
+  key(capKeys[i]);
+  if(i>=2){
+   assert(proposed==capValues[i]&&limit==2&&!calls);
+   tick+=1001;key(SDLK_F10);
+  }
+  assert(!proposed&&limit==capValues[i]&&method==NATIVE&&kind==s&&!calls&&!active);
+  assert(customPulse==!s);
+  key(SDLK_4);assert(limit==2&&!calls);
+  pressed=1;key(SDLK_0);assert(!proposed&&limit==2);
+  pressed=0;model=WT_LINK;key(SDLK_0);assert(!proposed&&limit==2);
+ }
+ puts("PASS T300 limit shortcuts and 15 ms first sample at +13.9 percent");
  puts("PASS FFB Lab: 294 scenarios, 3 backends, 2 tests, 7 limits, release, focus, unplug, F8, failed write, timer gap and wrap");
  return 0;
 }
@@ -159,5 +199,5 @@ int main(void){
 with tempfile.TemporaryDirectory() as d:
  d=Path(d)
  (d/'check.c').write_text(src,encoding='utf-8')
- subprocess.run([gcc,'-O2','-std=c11','-I',root,'-I',gcc.parent.parent/'include',d/'check.c','-o',d/'check.exe','-lSDL2','-ldinput8','-ldxguid','-luuid','-lgdi32'],check=True)
+ subprocess.run([gcc,'-O2','-std=c11','-I',root,'-I',gcc.parent.parent/'include',d/'check.c','-o',d/'check.exe','-lSDL2','-lsetupapi','-ldinput8','-ldxguid','-luuid','-lgdi32'],check=True)
  subprocess.run([d/'check.exe'],check=True,timeout=30)

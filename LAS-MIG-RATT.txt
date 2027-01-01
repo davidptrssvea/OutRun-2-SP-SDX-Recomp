@@ -1,5 +1,16 @@
-OUTRUN 2 SP SDX     /     RATTEST 19
-Windows x64, experimentell version baserad på Wheel Test 18.
+OUTRUN 2 SP SDX     /     RATTEST 19 T300
+Windows x64, experimentell version baserad på Wheel Test 19.
+
+T300RS / GT
+Använd en ny mapp. Spara den gamla installationen. När 270°-läget
+aktiveras använder rattprofilen ett nytt filformat som 19 inte läser.
+Kontrollera hela rattvinkeln i Thrustmasters kontrollpanel och stäng den.
+Öppna Start.exe → W. Kalibrera hela rattutslaget utan kraft. Tryck T
+i förhandsvisningen och välj T300 arcade 270°. Matcha Base med värdet
+i kontrollpanelen. Tryck Enter för att återgå. Vid noll dödzon ska 90°
+ge cirka 67 % och 135° fullt utslag. Tryck Enter för att spara.
+Off återställer ditt vanliga styrutslag. Det är ett mjukt stopp i spelet.
+Drivrutinens inställningar och rattens fysiska stopp ändras inte.
 
 TEST I SEX STEG
 1. Packa upp Portable-win64 i en ny mapp och kör Setup.cmd.
@@ -8,7 +19,7 @@ TEST I SEX STEG
    Start.exe → W. Kontrollera styrning och pedaler utan kraft.
    På CSL DD växlar Tab mellan enheterna. Spara rätt val med Enter.
 3. F slår av eller på FFB. När du aktiverar FFB börjar du på 5 %.
-   Spara med Enter. Kontrollera Wheel Test 19 i Local/runtime.log.
+   Spara med Enter. Kontrollera Wheel Test 19 T300 i Local/runtime.log.
 4. Kör Single Player. Öppna Paus → Force feedback och välj Enhanced.
    Prova Tyre feel → Medium och välj Apply settings.
 5. Testa en kurva. Vill du ha mer motstånd, höj Corner resistance
@@ -16,7 +27,7 @@ TEST I SEX STEG
 6. Om ratten känns förutsägbar kan du jämföra två nivåer på Race
    strength. Behåll övriga värden. Avbryt vid oväntade rörelser.
 
-NYTT I RATTEST 19
+NYTT I RATTEST 19 T300
 R3 och Simucube Link kan nu prova DirectInput även om enheten rapporterar
 två kraftaxlar. Endast en verifierad X/Y-kombination godtas i så fall.
 FFB Lab testar styrningen utan kraft. Fäst ratten, håll låg kraft i basen

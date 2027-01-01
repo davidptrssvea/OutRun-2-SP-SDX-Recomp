@@ -16,7 +16,7 @@ static void wtReport(int selected, SDL_Joystick *js){
  if(!f)return;
  SDL_version version;SDL_GetVersion(&version);
  int count=SDL_NumJoysticks();
- fprintf(f,"SDX Wheel Test 19 / SDL %u.%u.%u / devices=%d\n",
+ fprintf(f,"SDX Wheel Test 19 T300 / SDL %u.%u.%u / devices=%d\n",
    version.major,version.minor,version.patch,count);
  for(int i=0;i<count;i++){
    fprintf(f,"Device %d VID=%04x PID=%04x model=%d gamepad=%d%s\n",i,
@@ -233,23 +233,35 @@ static void wtAdjust(WTDraft *d,int dir){
  int *v[]={&p->range,&p->steerDead,&p->pedalDead};
  int step[]={5,1,1},lo[]={25,0,0},hi[]={100,15,15};
  int k=d->line;
- if((unsigned)k>=3)return;
+ if(d->model==300&&k==3){
+  p->t300Arc=wtT300Arcs[(wtT300ArcIndex(p->t300Arc)+6+dir)%6];
+  return;
+ }
+ if((unsigned)k>=3||(!k&&p->t300Arc))return;
  int x=*v[k]+dir*step[k];*v[k]=x<lo[k]?lo[k]:x>hi[k]?hi[k]:x;
 }
 static void wtTuneDraw(HDC dc,WTDraft *d){
  WTProfile *p=&d->p;
- const wchar_t *names[]={L"Steering range",L"Steering dead zone",L"Pedal dead zone"};
+ const wchar_t *names[]={L"Steering range",L"Steering dead zone",L"Pedal dead zone",L"T300 arcade 270°"};
  int v[]={p->range,p->steerDead,p->pedalDead};
  wchar_t text[88];swprintf(text,88,L"%hs",wtPreset(d->model)->name);
  fit(dc,84,237,24,485,ICE,text);
- for(int i=0;i<3;i++){
+ for(int i=0;i<(d->model==300?4:3);i++){
    int y=285+i*41,on=i==d->line;
    pause_fill(dc,81,y,508,36,on?GOLD:SLATE);
    label(dc,96,y+4,20,1,on?NAVY:WHITE,names[i]);
-   swprintf(text,88,L"<   %d%%   >",v[i]);
-   label(dc,439,y+5,18,0,on?NAVY:ICE,text);
+   if(i==3){
+    if(p->t300Arc)swprintf(text,88,L"< Base %d° >",p->t300Arc);
+    else wcscpy(text,L"<   Off   >");
+   }else if(!i&&p->t300Arc)wcscpy(text,L"270° total");
+   else swprintf(text,88,L"<   %d%%   >",v[i]);
+   label(dc,428,y+5,18,0,on?NAVY:ICE,text);
  }
- fit(dc,86,553,18,478,ICE,d->line==0?L"50% reaches full lock in half the calibrated travel.":
+ if(d->model==300){
+  fit(dc,86,467,18,478,GOLD,L"Match Base to the angle in Thrustmaster Control Panel.");
+  fit(dc,86,499,18,478,WHITE,L"Calibrate full travel first. Software stop only.");
+ }
+ fit(dc,86,553,18,478,ICE,d->line==3||(!d->line&&p->t300Arc)?L"Off restores your usual steering range.":d->line==0?L"50% reaches full lock in half the calibrated travel.":
    L"Use the live meters to check your changes.");
 }
 /* The exchange file is one plain-text slot. It carries no path, device GUID,
@@ -409,7 +421,7 @@ static void wtDraw(HDC dc,WTDraft *d,const wchar_t *deviceName){
  const wchar_t *hint[]={L"Cycle each pedal once, then release both.",L"Hold the left limit you want to use.",L"Hold the right limit you want to use.",L"Straighten up and hold full throttle.",L"Release the gas and hold full brake.",L"Try the wheel and both pedals."};
 
  wchar_t s[128];sunset_drive(dc);
- label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     1 5");
+ label(dc,78,40,19,0,ICE,L"S D X     /     W H E E L     T E S T     1 9    T300");
  label(dc,80,74,55,1,PINK,L"Wheel setup");label(dc,76,69,55,1,WHITE,L"Wheel setup");
  if(!deviceName){
    label(dc,78,189,34,1,GOLD,L"No preset detected");
@@ -609,8 +621,9 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      SDL_Keycode key=e.key.keysym.sym;
      if(d.tune){
        if(key==SDLK_ESCAPE||key==SDLK_RETURN||key==SDLK_KP_ENTER||key==SDLK_t)d.tune=0;
-       if(key==SDLK_UP)d.line=(d.line+2)%3;
-       if(key==SDLK_DOWN)d.line=(d.line+1)%3;
+       int rows=d.model==300?4:3;
+       if(key==SDLK_UP)d.line=(d.line+rows-1)%rows;
+       if(key==SDLK_DOWN)d.line=(d.line+1)%rows;
        if(key==SDLK_LEFT||key==SDLK_RIGHT)wtAdjust(&d,key==SDLK_RIGHT?1:-1);
        continue;
      }
@@ -660,7 +673,7 @@ static int wtSetup(HDC dc,SDL_Renderer *renderer,SDL_Texture *tex,void *pixels){
      if(key==SDLK_e){
        d.notice=wtShare(&d,1,js)?L"Exported to Local\\Wheel-share.txt":L"Export failed. Check the Local folder.";continue;
      }
-     if(key==SDLK_t){d.tune=1;d.notice=NULL;continue;}
+     if(key==SDLK_t){d.tune=1;d.line=0;d.notice=NULL;continue;}
      if(key==SDLK_k){
        wtChooseDevice(d.p.shifter,2,guid,d.p.pedals);
        memset(d.p.gate,0,sizeof d.p.gate);d.p.lever[0]=d.p.lever[1]=0;

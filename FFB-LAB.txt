@@ -1,4 +1,4 @@
-SDX   /   WHEEL TEST 19                                  FFB LAB
+SDX   /   WHEEL TEST 19 T300                                  FFB LAB
 
 Windows x64. Extract the ZIP and open FFB-Lab.exe. No game required.
 Close the game and other wheel tools. The lab never changes game settings.
@@ -9,6 +9,18 @@ within reach. Hold the rim firmly. Sudden motion can cause injury. Stop
 for unexpected movement. Release SPACE to stop early. F8 disables lab
 output until you quit. Driver effects may operate independently.
 Percentages are command limits. Actual torque depends on your base.
+
+T300RS
+    After steering checks, click the method or a limit on the test screen.
+    Selecting a higher limit above 5% requires one F10 confirmation.
+    A one-off G/T pulse uses its own limit. Results show the peak command.
+    Compare springs at the same 10 to 16% steering position, hands on rim.
+    Rescanning the same T300 model keeps the method but resets the limit.
+    Reopening the app starts with Cartesian X.
+    The report includes the USB driver's numeric Windows version when
+    available. Please add the base firmware and Control Panel angle.
+    A first centre reading during a DirectInput spring can wait up to
+    40 ms at zero force for agreement. The test deadline stays fixed.
 
 1   STEERING
     Check the model. Tab changes device and R rescans. Centre the wheel,
@@ -34,7 +46,7 @@ Percentages are command limits. Actual torque depends on your base.
     sessions may omit the oldest entries. Esc quits.
 
 OPTIONAL TESTS
-    C selects a 550 ms centring spring. Hold the rim 5 to 28% off centre
+    C selects a 550 ms centring spring. Hold 10 to 16% off centre
     and hold SPACE. The pull should be towards the centre. Stop if reversed.
     F2 opens advanced settings. 1 uses SDL steering, 2 uses SDL Cartesian X,
     3 uses DirectInput X. Compare methods at the same level. Enter returns.

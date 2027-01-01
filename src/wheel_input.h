@@ -13,6 +13,7 @@ typedef struct {
  int lever[2]; /* One-based TH8A button numbers. Both zero means disabled. */
  int gate[6]; /* H pattern, one-based USB buttons. Zero if sequential. */
  int range,steerDead,pedalDead,spring,damper;
+ int t300Arc; /* Opt-in 270 degree game travel. Value is full driver travel. */
  char box[33]; int boxKey[WT_KEYS]; /* 1-based, zero unbound, never in shared files */
  char pedals[33],shifter[33]; /* SDL device GUIDs, empty for built-in */
 } WTProfile;
@@ -35,7 +36,7 @@ static const struct WTDefault *wtPreset(int model){
 }
 static void wtDefaults(WTProfile *p,int model){
  const struct WTDefault *m=wtPreset(model);
- p->range=100;p->steerDead=m->dead;p->pedalDead=m->pedal;p->spring=m->spring;p->damper=m->damper;p->gain=0;
+ p->t300Arc=0;p->range=100;p->steerDead=m->dead;p->pedalDead=m->pedal;p->spring=m->spring;p->damper=m->damper;p->gain=0;
 }
 /* CRP and CRP2 can share the same USB product ID. Never assume a
    particular pedal axis order or send haptics to a pedal controller. */
@@ -286,7 +287,13 @@ static int wtKeyPresent(SDL_Joystick *js,int key){
  if(key<WT_BUTTONS)return key<SDL_JoystickNumButtons(js);
  return key<WT_INPUTS&&(key-WT_BUTTONS)/4<SDL_JoystickNumHats(js);
 }
+static const int wtT300Arcs[]={0,270,360,540,900,1080};
+static int wtT300ArcIndex(int arc){
+ for(int i=0;i<6;i++)if(wtT300Arcs[i]==arc)return i;
+ return -1;
+}
 static int wtValid(const WTProfile *p,int n){
+ if(wtT300ArcIndex(p->t300Arc)<0)return 0;
  if(p->range<25||p->range>100||(unsigned)p->steerDead>15||(unsigned)p->pedalDead>15||
     (unsigned)p->spring>100||(unsigned)p->damper>100)return 0;
  if((*p->pedals&&!wtGuidOK(p->pedals))||(*p->shifter&&!wtGuidOK(p->shifter))||
@@ -375,11 +382,12 @@ static int wtReadSlot(FILE *f,WTProfile *t,int version){
   for(int i=0;i<6;i++)if(fscanf(f,"%d",&t->gate[i])!=1)return 0;
  }else memset(t->gate,0,sizeof t->gate);
  *t->box=0;memset(t->boxKey,0,sizeof t->boxKey);
- if(version==7){
+ if(version>=7){
    if(fscanf(f,"%32s",t->box)!=1)return 0;
    if(!strcmp(t->box,"-"))*t->box=0;
    for(int k=0;k<WT_KEYS;k++)if(fscanf(f,"%d",&t->boxKey[k])!=1)return 0;
  }
+ if(version>=8&&fscanf(f,"%5d",&t->t300Arc)!=1)return 0;
  return wtValid(t,WT_AXES);
 }
 /* Import the original calibration as slot 1. Never silently activate a
@@ -392,9 +400,9 @@ static int wtReadBank(const char *g,WTBank *bank){
  WTBank b={0};int ok=fscanf(f,"%31s",format)==1;
  int legacy=!strcmp(format,"SDX-Logitech-1");
  if(legacy||!strcmp(format,"SDX-Wheel-2"))b.mask=1;
- else ok=ok&&(!strcmp(format,"SDX-Wheel-3")||!strcmp(format,"SDX-Wheel-4")||!strcmp(format,"SDX-Wheel-5")||!strcmp(format,"SDX-Wheel-6")||!strcmp(format,"SDX-Wheel-7"))&&fscanf(f,"%d %d",&b.selected,&b.mask)==2&&
+ else ok=ok&&(!strcmp(format,"SDX-Wheel-3")||!strcmp(format,"SDX-Wheel-4")||!strcmp(format,"SDX-Wheel-5")||!strcmp(format,"SDX-Wheel-6")||!strcmp(format,"SDX-Wheel-7")||!strcmp(format,"SDX-Wheel-8"))&&fscanf(f,"%d %d",&b.selected,&b.mask)==2&&
     (unsigned)b.selected<WT_SLOTS&&(unsigned)b.mask<(1u<<WT_SLOTS)&&(b.mask&(1<<b.selected));
- for(int i=0;ok&&i<WT_SLOTS;i++)if(b.mask&(1<<i))ok=wtReadSlot(f,&b.slot[i],legacy?1:!strcmp(format,"SDX-Wheel-7")?7:!strcmp(format,"SDX-Wheel-6")?6:!strcmp(format,"SDX-Wheel-5")?5:!strcmp(format,"SDX-Wheel-4")?4:3);
+ for(int i=0;ok&&i<WT_SLOTS;i++)if(b.mask&(1<<i))ok=wtReadSlot(f,&b.slot[i],legacy?1:format[10]-'0');
  fclose(f);
  if(!ok)return 0;
  for(int i=0;i<WT_SLOTS;i++)if((b.mask&(1<<i))&&!strcmp(b.slot[i].box,g))return 0;
@@ -426,14 +434,16 @@ static int wtSaveAt(const char *g,const WTProfile *p,int selected){
  int version=5;
  for(int i=0;i<WT_SLOTS;i++)if((b.mask&(1<<i))&&wtHasPOV(&b.slot[i]))version=6;
  for(int i=0;i<WT_SLOTS;i++)if((b.mask&(1<<i))&&*b.slot[i].box)version=7;
+ for(int i=0;i<WT_SLOTS;i++)if((b.mask&(1<<i))&&b.slot[i].t300Arc)version=8;
  fprintf(f,"SDX-Wheel-%d %d %d\n",version,b.selected,b.mask);
  for(int i=0;i<WT_SLOTS;i++)if(b.mask&(1<<i)){
    const WTProfile *v=&b.slot[i];
    wtWriteSlot(f,v);
-   if(version==7){
+   if(version>=7){
      fprintf(f,"%s",*v->box?v->box:"-");
      for(int k=0;k<WT_KEYS;k++)fprintf(f," %d",v->boxKey[k]);
      fputc('\n',f);
+     if(version>=8)fprintf(f,"%d\n",v->t300Arc);
    }
  }
  int ok=!ferror(f);if(fclose(f))ok=0;
@@ -448,8 +458,9 @@ static int wtScale(int raw,int start,int end,int dead){
  return (int)((v-dead)*32767.0/(100-dead)+.5);
 }
 static int wtSteer(const WTProfile *p,int raw){
- int r=p->mid+(p->right-p->mid)*p->range/100;
- int l=p->mid+(p->left-p->mid)*p->range/100;
+ int scale=p->t300Arc?270:p->range,span=p->t300Arc?p->t300Arc:100;
+ int r=p->mid+(p->right-p->mid)*scale/span;
+ int l=p->mid+(p->left-p->mid)*scale/span;
  return wtScale(raw,p->mid,r,p->steerDead)-wtScale(raw,p->mid,l,p->steerDead);
 }
 static int wtPedal(const WTProfile *p,int which,int raw){
@@ -558,6 +569,7 @@ static int wtInstall(const char *g,const WTProfile *p){
  }
  if(n<0||n>=(int)sizeof map||SDL_GameControllerAddMapping(map)<0)return 0;
  wt=*p;
+ if(wt.t300Arc&&(selected<0||wtModel(selected)!=300))wt.t300Arc=0;
  wtEntry=wtLoadEntry(g);
  if(!wtCanForce(selected))wt.gain=0;
  /* Several entries and none chosen yet: steer, but send no forces. */

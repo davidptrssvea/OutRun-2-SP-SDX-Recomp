@@ -1,4 +1,4 @@
-/* Wheel Test 19. Standalone bench for one verified X actuator.
+/* Wheel Test 19 T300. Standalone bench for one verified X actuator.
    No game data, no settings file, no automatic motor tests. */
 #define COBJMACROS
 #define SDL_MAIN_HANDLED
@@ -14,6 +14,9 @@
 static void record(const char *fmt,...);
 #define WT_DI_TRACE(...) record(__VA_ARGS__)
 #include "lindberghrecomp/src/runtime/or2_direct.h"
+#include <setupapi.h>
+#include <initguid.h>
+#include <devpkey.h>
 
 enum { STEER, X_AXIS, NATIVE };
 static const char *methods[]={"SDL steering","SDL Cartesian X","DirectInput X"};
@@ -26,6 +29,7 @@ static WTNative native;
 static int effectId=-1,method=X_AXIS,limit=2,kind,stage,active,cut,device=-1,driver=-1;
 static int model,vid,pid,peak,checked,played,held,observed=-1,priorTest;
 static Uint32 start,last,stopAt,warningAt;
+static int waitingForX;
 static int proposed,quickRequest,pulseOnce,testLimit,customPulse;
 static int pulseCap(void){return pulseOnce&&!kind?pulseOnce:limit;}
 static int validLabLimit(int cap){return cap==2||(cap>=5&&cap<=30&&cap%5==0);}
@@ -75,7 +79,7 @@ static void saveReport(void){
   swprintf(base,80,scanOnly?L"FFB-input-%03d.txt":L"FFB-report-%03d.txt",i);
   HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
   if(f==INVALID_HANDLE_VALUE){if(GetLastError()==ERROR_FILE_EXISTS)continue;return;}
-  const char header[]="SDX Wheel Test 19 / FFB Lab / driver status is not a torque measurement\r\n";
+  const char header[]="SDX Wheel Test 19 T300 / FFB Lab / driver status is not a torque measurement\r\n";
   char summary[160];
   int len=snprintf(summary,sizeof summary,"Session / %u attempts / %s / review before sharing\r\n",attempts,historyWrapped?"oldest entries omitted":"full history");
   DWORD w;int ok=WriteFile(f,header,sizeof header-1,&w,NULL)&&w==sizeof header-1&&
@@ -117,6 +121,9 @@ static int confirm(int step,float x){
 }
 static int pose(int spring,float x){
  return isfinite(x)&&(spring?(fabsf(x)>=.045f&&fabsf(x)<=.28f):fabsf(x)<.04f);
+}
+static int startPose(int spring,float x){
+ return pose(spring,x)&&(!spring||model!=300||(fabsf(x)>=.10f&&fabsf(x)<=.16f));
 }
 static void checkPosition(float x){
  if(stage>=4||!confirm(stage,x))return;
@@ -176,7 +183,39 @@ static void finish(const char *why){
  if(!ok){cut=1;record("stop failed / disabled");}
  note(cut?"Output disabled. Close and reopen the lab.":why);
 }
+/* Read the USB parent's Windows driver version, not the generic SDL HID
+   child. Never include a path, instance ID or serial in the report. */
+static int driverDigits(const wchar_t *s,char out[64]){
+ size_t n=wcslen(s);
+ if(!n||n>=64||s[0]==L'.'||s[n-1]==L'.')return 0;
+ for(size_t i=0;i<n;i++){
+  if(s[i]==L'.'){if(i&&s[i-1]==L'.')return 0;}
+  else if(s[i]<L'0'||s[i]>L'9')return 0;
+  out[i]=(char)s[i];
+ }
+ out[n]=0;return 1;
+}
+static void reportT300Driver(int product){
+ wchar_t prefix[48],id[512],v[64];
+ swprintf(prefix,48,L"USB\\VID_044F&PID_%04X\\",product);
+ HDEVINFO devices=SetupDiGetClassDevsW(NULL,L"USB",NULL,DIGCF_ALLCLASSES|DIGCF_PRESENT);
+ char version[64];int count=0,valid=0;
+ if(devices!=INVALID_HANDLE_VALUE){
+  SP_DEVINFO_DATA info={.cbSize=sizeof info};
+  for(DWORD i=0;SetupDiEnumDeviceInfo(devices,i,&info);i++){
+   if(!SetupDiGetDeviceInstanceIdW(devices,&info,id,512,NULL)||_wcsnicmp(id,prefix,wcslen(prefix)))continue;
+   count++;
+   DEVPROPTYPE type=0;DWORD size=0;
+   if(SetupDiGetDevicePropertyW(devices,&info,&DEVPKEY_Device_DriverVersion,&type,
+        (BYTE*)v,sizeof v,&size,0)&&type==DEVPROP_TYPE_STRING&&size>=4&&size<=sizeof v&&
+        size%sizeof(wchar_t)==0&&!v[size/sizeof(wchar_t)-1])valid=driverDigits(v,version);
+  }
+  SetupDiDestroyDeviceInfoList(devices);
+ }
+ record("T300 USB Windows driver %s / firmware not queried",count==1&&valid?version:"unknown");
+}
 static void choose(int next){
+ int oldMethod=method,oldModel=model,oldVid=vid,oldPid=pid;
  resetLimit();
  finish("No supported wheel. Connect in PC mode and press R.");
  if(js)SDL_JoystickClose(js);
@@ -201,7 +240,8 @@ static void choose(int next){
   if(!id)continue;
   if(!(js=SDL_JoystickOpen(i)))continue;
   device=i;vid=v;pid=p;model=id;
-  method=defaultMethod(id);
+  method=(next==0&&id==300&&oldModel==id&&v==oldVid&&p==oldPid)?oldMethod:defaultMethod(id);
+  if(id==300&&vid==0x044f)reportT300Driver(pid);
   if(!scanOnly&&(!model||!uniqueWheel())){
    record("blocked %04x:%04x / duplicate or invalid input",v,p);
    SDL_JoystickClose(js);js=NULL;model=0;note("Ambiguous wheel. Disconnect duplicate devices and press R.");continue;
@@ -254,8 +294,9 @@ static void begin(void){
  SDL_JoystickUpdate();
  if(!uniqueWheel()){resetLimit();stage=0;failed=1;record("Blocked: selected wheel changed");note("Check the wheel and rescan.");return;}
  if(stopAt&&SDL_GetTicks()-stopAt<750){note("Wait a second before repeating.");return;}
- if(!pose(kind,position())){note(kind?"Hold slightly off centre (5 to 28%).":"Centre the rim before the pulse.");return;}
- if(pulseOnce&&(!canQuickPulse()||SDL_GetTicks()-warningAt>=10000)){clearPulse();return;}
+ if(!startPose(kind,position())){
+  note(!kind?"Centre the rim before the pulse.":model==300?"Hold 10 to 16% off centre.":"Hold slightly off centre (5 to 28%).");return;
+ }
  testLimit=pulseCap();
  failed=completed=0;attempts++;
  record("request %s / %s / cap %d%% / X %.3f",methods[method],kind?"spring":"pulse",testLimit,position());
@@ -265,7 +306,7 @@ static void begin(void){
   failed=1;finish("No output. Close other wheel apps and check the device.");return;
  }
  clearPulse();priorTest=peak=played=checked=0;observed=driver=-1;
- start=SDL_GetTicks();last=start-10;active=1;note("Testing. Release SPACE to stop.");
+ waitingForX=0;start=SDL_GetTicks();last=start-10;active=1;note("Testing. Release SPACE to stop.");
 }
 static void step(void){
  if(!active)return;
@@ -284,9 +325,22 @@ static void step(void){
    record("DirectInput X read failed / SDL X %+.3f",x);
    finish("DirectInput could not read steering. Save the report.");return;
   }
-  if(fabsf(raw/32768.f-x)>=.12f){
+  /* T300 spring: the first exclusive X read may still report centre.
+     Only wait before the first command. Keep the original deadline and
+     require a fresh, same-side sample while Space remains held. */
+  float direct=raw/32768.f;
+  if(model==300&&kind&&!peak&&!native.running&&fabsf(x)>=.045f&&fabsf(direct)<.01f&&age<40){
+   if(!waitingForX)record("T300 waiting at zero force / DirectInput X %+.3f / SDL X %+.3f",direct,x);
+   waitingForX=1;last=now;return;
+  }
+  if(fabsf(direct-x)>=.12f||(model==300&&kind&&
+     ((waitingForX&&(age>=40||!pose(1,x)))||(fabsf(x)>=.045f&&(direct*x<=0||fabsf(direct)<.01f))))){
    record("axis mismatch / DirectInput X %+.3f / SDL X %+.3f",raw/32768.f,x);
    finish("Steering readings differ. Recheck the selected wheel.");return;
+  }
+  if(waitingForX){
+   record("T300 matching X at %u ms / DirectInput %+.3f / SDL %+.3f",age,direct,x);
+   waitingForX=0;
   }
   ok=wtDIWrite(&native,v,testLimit,now);
   driver=native.running?native.lastStatus:-1;
@@ -300,6 +354,8 @@ static void step(void){
  if(driver>=0){checked++;if(driver>0)played++;}
  last=now;
 }
+static const SDL_Keycode capKeys[]={SDLK_4,SDLK_5,SDLK_6,SDLK_7,SDLK_8,SDLK_9,SDLK_0};
+static const int capValues[]={2,5,10,15,20,25,30};
 static void key(SDL_Keycode k){
  if(k==SDLK_F8){resetLimit();cut=1;finish("F8");return;}
  if(k==SDLK_s&&!active&&!proposed&&!pulseOnce){saveReport();return;}
@@ -307,13 +363,14 @@ static void key(SDL_Keycode k){
  if(proposed){
   if(k==SDLK_F10&&SDL_GetTicks()-warningAt>=1000&&!held&&!(GetAsyncKeyState(VK_SPACE)&0x8000)&&
      !scanOnly&&stage==4&&model>WT_GENERIC&&uniqueWheel()&&
-     (quickRequest?((proposed==15||proposed==20)&&canQuickPulse()):(model!=WT_LINK&&proposed==limit+5&&validLabLimit(proposed)))){
+     (quickRequest?((proposed==15||proposed==20)&&canQuickPulse()):(model!=WT_LINK&&proposed>limit&&(proposed==limit+5||model==300)&&validLabLimit(proposed)))){
    if(quickRequest){
     pulseOnce=proposed;quickRequest=proposed=0;warningAt=SDL_GetTicks();
     record("Warning accepted / one %d%% pulse / base %d%%",pulseOnce,limit);
     note("Pulse armed for 10 s. Hold SPACE once or K to cancel.");return;
    }
    clearPulse();
+   if(model==300&&!kind&&!options)customPulse=1;
    limit=proposed;proposed=0;priorTest=peak=played=checked=0;observed=driver=-1;
    record("Warning accepted / limit %d%%",limit);
    note("Limit changed. No force until you hold SPACE.");return;
@@ -349,6 +406,16 @@ static void key(SDL_Keycode k){
  if(k==SDLK_SPACE){if(stage==4&&(pulseOnce||(!priorTest&&(kind||customPulse)))){held=1;begin();}return;}
  if(model==WT_KD3&&(k==SDLK_1||k==SDLK_2)){note("KD3: DirectInput only.");return;}
  if(model==WT_LINK&&(k==SDLK_l||k==SDLK_k||k==SDLK_1||k==SDLK_2)){note("Link: 2% base. T requests one verified pulse.");return;}
+ if(model==300&&!options&&stage==4){
+  for(int i=0;i<7;i++)if(k==capKeys[i]){
+   if(held||(GetAsyncKeyState(VK_SPACE)&0x8000)||!uniqueWheel()||(priorTest&&observed<0))return;
+   int target=capValues[i];
+   if(target>5&&target>limit){proposed=target;quickRequest=0;warningAt=SDL_GetTicks();return;}
+   limit=target;customPulse=!kind;
+   priorTest=peak=played=checked=completed=0;observed=driver=-1;
+   record("T300 selected limit %d%% / %s",limit,methods[method]);return;
+  }
+ }
  if(k>=SDLK_1&&k<=SDLK_3)method=k-SDLK_1;
  else if(k==SDLK_p||k==SDLK_c){kind=k==SDLK_c;customPulse=options=0;}
  else if(k==SDLK_k)limit=limit<=5?2:limit-5;
@@ -394,20 +461,20 @@ static void banner(HDC d){
  POINT beach[]={{751,87},{809,75},{880,69},{880,92}};
  polyInk(d,beach,4,RGB(68,31,102));palm(d,790,39,1.08f);palm(d,854,65,.77f);
  RestoreDC(d,clip);
- label(d,tag,32,14,ice,"O U T R U N   2   S P      /      W H E E L   T E S T   1 9");
+ label(d,tag,32,14,ice,"O U T R U N   2   S P      /      W H E E L   T E S T   1 9    T300");
  const char *name=scanOnly?"Input scan":"FFB Lab";
  label(d,title,33,38,RGB(224,34,113),"%s",name);label(d,title,30,35,paper,"%s",name);
  bar(d,0,118,W,3,ice);
 }
 typedef struct {RECT rc;SDL_Keycode key;} Button;
-static Button buttons[16];static int countButtons;
+static Button buttons[24];static int countButtons;
 static void button(HDC d,int x,int y,int w,COLORREF bg,SDL_Keycode k,const char *s){
  POINT box[]={{x+10,y},{x+w,y},{x+w-10,y+38},{x,y+38}};
  polyInk(d,box,4,bg);
  SelectObject(d,tag);SetTextColor(d,bg==slate?paper:ink);
  RECT r={x,y,x+w,y+38};
  DrawTextA(d,s,-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_NOPREFIX);
- if(k&&countButtons<16)buttons[countButtons++]=(Button){r,k};
+ if(k&&countButtons<24)buttons[countButtons++]=(Button){r,k};
 }
 static void click(int x,int y){
  /* Only keyboard holds can drive the wheel. Risk acceptance is keyboard-only. */
@@ -469,14 +536,23 @@ static void drawLab(HDC d,int connected,float x){
   int quick=stage==4&&!kind&&!active&&!pulseOnce&&!customPulse;
   int phase=stage<4?0:result||failed?2:1;
   const char *tabs[]={"01    Steering","02    Force test","03    Result"};
-  for(int i=0;i<3;i++){
+  if(model==300&&stage==4){
+   int locked=active||pulseOnce||failed||(result&&observed<0);
+   const char *names[]={"1  Steering","2  Cartesian X","3  DirectInput X"};
+   for(int i=0;i<3;i++)button(d,32+136*i,193,134,i==method?ice:slate,locked?0:SDLK_1+i,names[i]);
+   label(d,tag,449,201,muted,"Limit");
+   for(int i=0;i<7;i++){
+    char name[10];snprintf(name,sizeof name,"%d%%",capValues[i]);
+    button(d,496+51*i,193,51,capValues[i]==limit?gold:slate,locked?0:capKeys[i],name);
+   }
+  }else for(int i=0;i<3;i++){
    int left=32+i*274;
    label(d,tag,left+2,197,i==phase?gold:i<phase?mint:muted,"%s",tabs[i]);
    bar(d,left,225,266,3,i==phase?gold:i<phase?mint:slate);
   }
   const char *turn[]={"Centre the wheel","Turn slightly left","Turn slightly right","Return to centre"};
   const char *tip[]={"Keep the wheel straight and press Enter to begin.","Hold past -10% briefly. No need to turn to the stop.","Hold past +10% briefly. No need to turn to the stop.","Hold steady in the middle to finish the check."};
-  int ready=stage<4?confirm(stage,x):pose(kind,x);
+  int ready=stage<4?confirm(stage,x):startPose(kind,x);
   int cooldown=stopAt&&SDL_GetTicks()-stopAt<750;
   if(failed){
    label(d,big,32,244,pink,"Test stopped");
@@ -485,7 +561,7 @@ static void drawLab(HDC d,int connected,float x){
    button(d,32,431,198,gold,SDLK_r,"R   Check again");
   }else if(result){
    label(d,big,32,244,paper,observed<0?"Did you feel it?":observed?"Force felt":"No force felt");
-   label(d,small,34,302,ice,"%s    /    %d%%    /    %s    /    %s",kind?"Spring":"Pulse",testLimit,completed?"Completed":"Stopped early",played?"Driver reported playback":checked?"Driver idle":"Driver status unknown");
+   label(d,small,34,302,ice,"%s   /   Limit %d%%   /   Peak %.2f%%   /   %s   /   %s",kind?"Spring":"Pulse",testLimit,peak*.01,completed?"Completed":"Stopped early",played?"Driver reported playback":checked?"Driver idle":"Driver status unknown");
    button(d,32,352,185,observed==1?mint:observed<0?gold:slate,SDLK_y,"Y   Felt it");
    button(d,225,352,185,observed==0?gold:slate,SDLK_n,"N   No force");
    if(observed>=0){
@@ -498,11 +574,12 @@ static void drawLab(HDC d,int connected,float x){
    else if(quick)label(d,big,32,244,paper,"Choose a pulse");
    else label(d,big,32,244,active?pink:paper,"%s    %d%%",active?"Testing":kind?"Centring spring":"Test pulse",active?testLimit:pulseCap());
    if(stage<4)label(d,small,34,300,ice,"%s",tip[stage]);
-   else if(quick)label(d,small,34,300,ice,"One short vibration (160 ms). Choose a level to review the warning.");
-   else label(d,small,34,300,ice,"%s",active?"Release SPACE to stop.":kind?"Hold 5 to 28% off centre. Expect a gentle pull towards the middle.":"Hold the wheel steady in the centre. Expect a brief vibration.");
+   else if(quick)label(d,small,34,300,ice,model==300?"Choose a one-off pulse below or click a limit above for a custom pulse.":"One short vibration (160 ms). Choose a level to review the warning.");
+   else label(d,small,34,300,ice,"%s",active?"Release SPACE to stop.":kind&&model==300?"Hold 10 to 16% off centre. Keep both hands on the rim throughout.":kind?"Hold 5 to 28% off centre. Expect a gentle pull towards the middle.":"Hold the wheel steady in the centre. Expect a brief vibration.");
    int left=40,len=668,mid=left+len/2;
    bar(d,left,358,len,10,RGB(48,58,98));
    if(stage==1||stage==2)bar(d,stage==1?mid-102:mid+34,358,68,10,mint);
+   else if(stage==4&&kind&&model==300){bar(d,mid-53,358,20,10,mint);bar(d,mid+33,358,20,10,mint);}
    else if(stage==4&&kind){bar(d,mid-93,358,78,10,mint);bar(d,mid+15,358,78,10,mint);}
    else bar(d,mid-13,358,26,10,mint);
    bar(d,mid,349,2,28,paper);
@@ -566,6 +643,9 @@ static int selftest(void){
  assert(!wtSameUsb(HIDP("0020","01","6&172dec84&1&0000"),HIDP("0020","02","6&172dec84&1&0001") "x"));
  assert(!wtSameUsb(HIDP("0004","01","6&172dec84&1&0000"),HIDP("0004","02","6&172dec84&1&0001")));
  #undef HIDP
+ char version[64];
+ assert(driverDigits(L"2.11.57.0",version)&&!strcmp(version,"2.11.57.0"));
+ assert(!driverDigits(L"test/path",version)&&!driverDigits(L"1..3",version)&&!driverDigits(L"",version));
  assert(safeId(0x10f5,0x7130,NULL)==WT_KD3&&!safeId(0x10f5,0x7077,"VelocityOne Race KD3"));
  assert(safeId(0xeb7,0x20,NULL)==WT_FANATEC&&!safeId(0xeb7,4,NULL)&&!safeId(0xeb7,0xe07,NULL)&&!safeId(0xeb7,0x183b,NULL));
  assert(safeId(0x044f,0xb66e,NULL)==300&&safeId(0x346e,5,NULL)==WT_R3);
@@ -592,7 +672,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE prior,LPSTR args,int show){
  int preview=!strcmp(args,"--check-ui")||!strcmp(args,"--check-scan");
  SDL_SetMainReady();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|(preview?0:SDL_INIT_JOYSTICK|(scanOnly?0:SDL_INIT_HAPTIC))))return 2;
- window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 19",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
+ window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 19 T300",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
  SDL_SysWMinfo info;SDL_VERSION(&info.version);
  if(!window||!SDL_GetWindowWMInfo(window,&info))return 3;
  hwnd=info.info.win.window;

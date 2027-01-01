@@ -199,11 +199,17 @@ static int wtDIAxisRead(WTNative *n,int *raw,int allowAcquire){
  if(!n->device||n->low>=n->high)return 0;
  HRESULT hr=IDirectInputDevice8_Poll(n->device);
  if(FAILED(hr)&&allowAcquire&&!n->running&&(hr==DIERR_INPUTLOST||hr==DIERR_NOTACQUIRED)){
-  if(FAILED(IDirectInputDevice8_Acquire(n->device)))return 0;
+  hr=IDirectInputDevice8_Acquire(n->device);
+  if(FAILED(hr)){WT_DI_TRACE("DirectInput acquire failed %08lx",(unsigned long)hr);return 0;}
   hr=IDirectInputDevice8_Poll(n->device);
  }
- if(FAILED(hr)||FAILED(IDirectInputDevice8_GetDeviceState(n->device,sizeof state,&state))||
-    state.lX<n->low||state.lX>n->high)return 0;
+ if(FAILED(hr)){WT_DI_TRACE("DirectInput poll failed %08lx",(unsigned long)hr);return 0;}
+ hr=IDirectInputDevice8_GetDeviceState(n->device,sizeof state,&state);
+ if(FAILED(hr)){WT_DI_TRACE("DirectInput state failed %08lx",(unsigned long)hr);return 0;}
+ if(state.lX<n->low||state.lX>n->high){
+  WT_DI_TRACE("DirectInput X outside range %ld [%ld,%ld]",state.lX,n->low,n->high);
+  return 0;
+ }
  *raw=(int)(((double)state.lX-n->low)*65535.0/((double)n->high-n->low)+0.5)-32768;
  return 1;
 }
@@ -232,7 +238,7 @@ static int wtDIWrite(WTNative *n,float request,int limit,Uint32 now){
    result=IDirectInputEffect_SetParameters(n->effect,&fx,DIEP_TYPESPECIFICPARAMS|DIEP_START);
  }
  if(FAILED(result)||result==DI_DOWNLOADSKIPPED){
-  fprintf(stderr,"[wheel] DirectInput write failed %08lx\n",(unsigned long)result);
+  WT_DI_TRACE("DirectInput %s failed %08lx",start?"start":"update",(unsigned long)result);
   wtDIStop(n);return 0;
  }
  if(start||result==DI_EFFECTRESTARTED){n->renewed=now;n->starts++;}else n->updates++;

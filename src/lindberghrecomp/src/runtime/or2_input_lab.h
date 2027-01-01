@@ -18,7 +18,8 @@ static const wchar_t *labLabel(int i,wchar_t *v){
  static const wchar_t *wheel[]={L"Steering range",L"Steering dead zone",L"Pedal dead zone",L"Undo changes",L"Save wheel calibration"};
  static const wchar_t *pad[]={L"Steering stick",L"Stick dead zone",L"Steering sensitivity",L"Keyboard ramp",L"Undo changes",L"Save calibration"};
  if(labWheel){
-  if(i<3)swprintf(v,64,L"%d%%",i==0?labProfile.range:i==1?labProfile.steerDead:labProfile.pedalDead);
+  if(!i&&labProfile.t300Arc)wcscpy(v,L"270° (W / T)");
+  else if(i<3)swprintf(v,64,L"%d%%",i==0?labProfile.range:i==1?labProfile.steerDead:labProfile.pedalDead);
   return wheel[i];
  }
  if(i==0)wcscpy(v,labSetup.stick?L"Right":L"Left");
@@ -37,7 +38,7 @@ static int labSave(void){
   if(!wtPad(labPad())||!wtReadBank(wtGuid,&b)||b.selected!=labSlot)return 0;
   WTProfile *p=&b.slot[labSlot];
   if(p->steer!=wt.steer||p->gas!=wt.gas||p->brake!=wt.brake||strcmp(p->pedals,wt.pedals)||
-     p->range!=wt.range||p->steerDead!=wt.steerDead||p->pedalDead!=wt.pedalDead)return 0;
+     p->t300Arc!=wt.t300Arc||p->range!=wt.range||p->steerDead!=wt.steerDead||p->pedalDead!=wt.pedalDead)return 0;
   p->range=labProfile.range;p->steerDead=labProfile.steerDead;p->pedalDead=labProfile.pedalDead;
   if(!wtSaveAt(wtGuid,p,labSlot))return 0;
   wt.range=p->range;wt.steerDead=p->steerDead;wt.pedalDead=p->pedalDead;
@@ -70,7 +71,7 @@ static void labControl(int back,int select,int delta){
  }else{
   int d=delta?delta:1;
   if(labWheel){
-   if(row==0)labProfile.range=SDL_clamp(labProfile.range+d*5,25,100);
+   if(row==0&&!labProfile.t300Arc)labProfile.range=SDL_clamp(labProfile.range+d*5,25,100);
    if(row==1)labProfile.steerDead=SDL_clamp(labProfile.steerDead+d,0,15);
    if(row==2)labProfile.pedalDead=SDL_clamp(labProfile.pedalDead+d,0,15);
   }else{
