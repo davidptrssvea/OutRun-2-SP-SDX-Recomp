@@ -59,10 +59,10 @@ void or2_lens(CPU *c,int before){
    }
  }
  prevLens=baseLens;
- if(!(v[0]|v[1]|v[2])){taCamera();dlCamera(lensPtr,cut);return;}
+ if(!(v[0]|v[1]|v[2])){taCamera();dlCamera(lensPtr,cut);sampleBegin(cut);return;}
  liveLens.fov*=1+.0175f*v[0]*pace*pace;
  liveLens.angle[2]+=lean*spd*.10f*v[1];
  for(int i=0;i<3;i++)liveLens.angle[i]+=lag[i]*.10f*v[2];
  memcpy(stockCamera,G2H(lensPtr),sizeof stockCamera);wasAdjusted=1;
- setLens(liveLens);taCamera();dlCamera(lensPtr,cut);
+ setLens(liveLens);taCamera();dlCamera(lensPtr,cut);sampleBegin(cut);
 }

@@ -29,7 +29,7 @@ static struct {
    immediate D3D context before finishFull() joins this submission. */
 static struct {
  HANDLE start,done,thread;
- int pending,paired,probe;
+ int pending,paired,probe,batchCopy;
  UINT interval;
  Uint64 midDue,midSubmit,midStamp;
  UINT midCount;
@@ -83,7 +83,10 @@ static DWORD WINAPI presentLoop(void *unused){
     IDXGISwapChain_GetLastPresentCount(hdr.swap,&flip.midCount);
    }
    ID3D11DeviceContext_CopyResource(hdr.ctx,(ID3D11Resource*)hdr.back,(ID3D11Resource*)hdr.shared);
-   ID3D11DeviceContext_Flush(hdr.ctx);
+   /* Present submits the full-frame copy as part of the same batch.
+      A separate flush between the two native draws can block both
+      seats behind the next GL scene on a busy GPU. */
+   if(!flip.batchCopy)ID3D11DeviceContext_Flush(hdr.ctx);
   }
   waitDeadlineLead(flip.deadline,flip.lead);
   frameClock.submit=SDL_GetPerformanceCounter();
@@ -114,8 +117,9 @@ static int ensureWorker(void){
 }
 static int queueFull(int paired){
  if(!ensureWorker())return 0;
+ flip.batchCopy=paired&&native120()&&!current.vsync;
  flip.paired=paired;flip.interval=(UINT)current.vsync;
- if(paired)flip.midDue=nextDeadline();
+ if(paired)flip.midDue=nextDeadlineWithLead(!pair&&native120()&&!flow.prior);
  /* Leave room for scheduler wake-up jitter in the 8.33 ms cadence.
     Only the timed flip uses elevated priority. No process-wide changes. */
  flip.lead=paired?1600:split_id&&!hdr.composed?500:3000;
@@ -188,7 +192,7 @@ static int hdrCreate(HWND parent,int w,int h,int sdr){
  int native4K=split_id?(split_vertical?(w==1920&&h==2160):(w==3840&&h==1080)):
                        (w==3840&&h==2160);
  if(sdr&&current.refresh&&native4K){
-  sc.BufferCount=split_id?2:1;sc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
+  sc.BufferCount=(split_id||native120())?2:1;sc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
   if(SUCCEEDED(create(NULL,D3D_DRIVER_TYPE_HARDWARE,NULL,0,NULL,0,D3D11_SDK_VERSION,&sc,&hdr.swap,&hdr.dev,NULL,&hdr.ctx))){
    hdr.composed=1;
    if(getenv("OR2_PROBE"))fprintf(stderr,"[pace] composed SDR %dx%d seat %d\n",w,h,split_id);
@@ -200,7 +204,7 @@ static int hdrCreate(HWND parent,int w,int h,int sdr){
  }
  /* Only the short copy and Present use this device. Give them one
     relative priority step so queued 3D work cannot starve the pair. */
- if(split_id&&hdr.composed){
+ if(split_id&&hdr.composed&&!native120()){
   const GUID deviceId={0x54ec77fa,0x1377,0x44e6,{0x8c,0x32,0x88,0xfd,0x5f,0x44,0xc8,0x4c}};
   IDXGIDevice *dxDevice=NULL;
   if(SUCCEEDED(ID3D11Device_QueryInterface(hdr.dev,&deviceId,(void**)&dxDevice))){
@@ -234,7 +238,7 @@ static int hdrCreate(HWND parent,int w,int h,int sdr){
  /* DISCARD has a stable buffer 0. Render the whole surface on
     each lock and finishFull() before the next interop acquisition.
     If the driver rejects this target keep the shared texture path. */
- if(split_id&&hdr.composed){
+ if((split_id||native120())&&hdr.composed){
   hdr.obj=hdr.reg(hdr.dx,hdr.back,hdr.rb,GL_RENDERBUFFER,WGL_ACCESS_WRITE_DISCARD_NV);
   hdr.backDirect=!!hdr.obj;
   if(getenv("OR2_PROBE"))fprintf(stderr,"[pace] back direct %d\n",hdr.backDirect);
@@ -427,6 +431,7 @@ static int hdrPresent(int w,int h,int *limit){
   /* Re-negotiate after a Windows HDR toggle. Show GL during the switch. */
   hdrFree();status=0;
  }
+ if(native120()&&status==PRESENT_SPLIT_SDR&&hdr.spareObj&&hdr.backDirect)ensureWorker();
  if(solo&&status==PRESENT_SPLIT_SDR){
   preparing=0;
   if(!hdr.state)fprintf(stderr,"[motion] continuous solo SDR output at frame %u\n",g_frame);

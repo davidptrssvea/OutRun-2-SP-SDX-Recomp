@@ -260,7 +260,9 @@ void or2_flush_depth(void){
  glBindBuffer(GL_PIXEL_UNPACK_BUFFER,buf);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb);glUseProgram(program);glPopAttrib();
 }
+#include "or2_samples.h"
 void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
+ int shifted=0;
  int maps=current.advanced[1],taa=current.advanced[2],nativeAA=dlActive();
  extern GLuint or2_sand_texture;
  int sand=0;
@@ -271,13 +273,14 @@ void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
    sand=1;
   }
  }
- if(!(maps||taa||nativeAA)||!inRace()||!glIsEnabled(GL_VERTEX_PROGRAM_NV))goto stock;
+ if(!(maps||taa||nativeAA||sampleRecording||samplePass)||!inRace()||!glIsEnabled(GL_VERTEX_PROGRAM_NV))goto stock;
  GLint vp[4],fb;glGetIntegerv(GL_VIEWPORT,vp);
  if(vp[2]!=or2_w||vp[3]!=or2_h||vp[0]||vp[1])goto stock;
  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&fb);
  extern GLuint or2_target;
  if(!fb||fb==or2_target)goto stock;
- if(maps&&glIsEnabled(GL_DEPTH_TEST)&&!glIsEnabled(GL_BLEND)){
+ if(sampleRecording||samplePass)shifted=sampleMesh(mode,count,type,indices);
+ if(maps&&!samplePass&&glIsEnabled(GL_DEPTH_TEST)&&!glIsEnabled(GL_BLEND)){
   GLboolean write;glGetBooleanv(GL_DEPTH_WRITEMASK,&write);
   if(write){
    if(sunMap.frame!=g_frame){sunBegin(maps,fb);if(g_frame%100==0&&getenv("OR2_VALIDATE_MAP")&&getenv("OR2_PROBE"))refBegin();}
@@ -309,7 +312,10 @@ void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
  if(nativeAA)dlObjectDraw(mode,count,type,indices);
  if((taa||nativeAA)&&glViewportIndexedf){
   static const float jit[4][2]={{-.375f,.125f},{.125f,.375f},{.375f,-.125f},{-.125f,-.375f}};
-  const float *j=nativeAA?dlShift():jit[g_frame&3];
+  /* Each stream keeps the original four-sample TAA footprint. Rotate
+     the midpoint sequence so the grid and camera cuts get two distinct
+     subpixel samples even when there is no previous camera. */
+  const float *j=nativeAA?dlShift():jit[(g_frame+samplePass)&3];
   glViewportIndexedf(0,j[0],j[1],or2_w,or2_h);
   glDrawElements(mode,count,type,indices);
   glViewport(0,0,or2_w,or2_h);goto finish;
@@ -317,5 +323,6 @@ void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
 stock:
  glDrawElements(mode,count,type,indices);
 finish:
+ if(shifted)glProgramParameters4fvNV(GL_VERTEX_PROGRAM_NV,8,4,or2_nv_pose);
  if(sand)glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,28,0,0,0,0);
 }

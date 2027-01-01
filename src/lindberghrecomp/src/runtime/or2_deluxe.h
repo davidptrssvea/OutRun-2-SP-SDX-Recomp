@@ -21,11 +21,14 @@ static float sceneNear(void){
 void or2_before_particles(void){
  /* Particle slot 4 is PcTireSmoke. The previous draw count tells us
     when to split the lighting pass without a GPU readback. */
- if(!photoPass&&rd32(GVA(0x85bf030))&&(current.fx[0]||current.fx[1]||current.fx[8]||current.advanced[1]))
+ if(!photoPass&&rd32(GVA(0x85bf030))&&(current.fx[0]||current.fx[1]||current.fx[8]||current.advanced[1])){
+  if(sampleRecording)sdx_record_marker(2);
   coastDraw(1);
+ }
 }
 static void creditInset(void);
 void or2_sprite(int enter){
+ if(sampleRecording)sdx_record_marker(enter);
  if(!enter&&rd32(GVA(0x8303cf4))==22)creditInset();
  if(enter&&photoPass!=2)coastDraw(0);
  if(enter&&photoPass==1)studioGrab();

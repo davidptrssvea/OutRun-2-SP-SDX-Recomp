@@ -27,6 +27,9 @@ typedef struct {
  volatile LONG syncChoice; /* zero until first Apply, then 1 off / 2 on */
  volatile LONG wheelControl,wheelMix;
  volatile LONG crashVolume; /* valid after tuning is published */
+ /* Native SDR only. A single rendezvous on entry to double cadence. */
+ volatile LONG64 firstReady[2];
+ volatile LONG firstPacket[2];
 } LocalPair;
 static LocalPair *pair;
 int split_id,split_vertical,split_keyboard;

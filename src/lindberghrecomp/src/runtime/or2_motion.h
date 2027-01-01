@@ -1,5 +1,5 @@
-/* Interpose only the display step. Input, sound, game logic, TAA history and
-   the actual frame counter advance once per tick as in the original. */
+/* Only the display step runs twice. The game loop and each temporal
+   history advance once per arcade tick. */
 /* Shared benchmark, one writer per seat. No disk access or frame readback.
    Keep the first 75 seconds of a run. Re-entering the menu excludes paused time. */
 static void seatSample(Uint64 stamp){
@@ -70,25 +70,81 @@ static int outputReadback(void){
 }
 static void drawOutput(GLuint mid){
  directSource=0;
- if(split_id&&flowDouble&&hdr.state==PRESENT_SPLIT_SDR&&hdr.w==or2_w&&hdr.h==or2_h&&
+ if((split_id||native120())&&flowDouble&&hdr.state==PRESENT_SPLIT_SDR&&hdr.w==or2_w&&hdr.h==or2_h&&
     trackNotice<0&&cardShown<0&&!g_pause_requested&&!outputReadback()&&!getenv("OR2_LEGACY_BLIT")){
   directSource=mid?mid:or2_resolved;
  }
  if(!directSource)or2_fxaa(mid,0);
 }
+static void sampleBegin(int cut){
+ if(!native120()||!current.refresh||!or2_resolved||photoPass||dlActive()||g_pause_requested)return;
+ flowInit();
+ if(flow.ready!=1||flow.hz<119||!sdx_record_begin())return;
+ sampleRecording=1;
+ memcpy(sampleView,G2H(lensPtr+0x90),sizeof sampleView);
+ sampleCut=cut||sampleTick+1!=g_frame||flow.captured+1!=g_frame;
+ /* A discontinuity has no valid previous transform. Draw two fresh
+    samples at the new pose, without blending across the cut. */
+ if(sampleCut)coast.taa=0;
+ sampleTick=g_frame;sampleSlot^=1;
+ samples[sampleSlot].n=0;sampleWorldIndex[sampleSlot]=-1;
+ memset(samples[sampleSlot].heads,0xff,sizeof samples[sampleSlot].heads);
+}
+static void sampleMarker(unsigned m){
+ if(m==2)coastDraw(1);else or2_sprite(m);
+}
+static int sampleMake(void){
+ if(!samples[sampleSlot].n||!or2_target||!flow.mid)return 0;
+ /* Geometry, depth, shading and HUD are re-issued against the second
+    attachment. Each TAA stream reads only its own previous colour. */
+ GLint draw,read,program,unit,mode,buf,indices;
+ glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+ glGetIntegerv(GL_CURRENT_PROGRAM,&program);glGetIntegerv(GL_ACTIVE_TEXTURE,&unit);
+ glGetIntegerv(GL_MATRIX_MODE,&mode);glGetIntegerv(GL_ARRAY_BUFFER_BINDING,&buf);glGetIntegerv(GL_ELEMENT_ARRAY_BUFFER_BINDING,&indices);
+ glPushAttrib(GL_ALL_ATTRIB_BITS);glPushClientAttrib(GL_CLIENT_ALL_ATTRIB_BITS);
+ glNamedFramebufferTexture(or2_target,GL_COLOR_ATTACHMENT0,flow.mid,0);
+ unsigned saved=coast.history;
+ int oldAA=coast.taa;
+ static unsigned midTick;
+ static int midAA;
+ GLuint mainPrev=coast.tex[D_PREV];
+ coast.tex[D_PREV]=coast.tex[D_MID];coast.history=midTick;coast.taa=sampleCut?0:midAA;
+ shadedFrame=~0u;
+ sampleDraws=sampleChanges=sampleWorld=0;
+ samplePass=1;
+ sdx_render_sample(sampleMarker);
+ samplePass=0;
+ midTick=coast.history;midAA=coast.taa;coast.tex[D_MID]=coast.tex[D_PREV];
+ coast.tex[D_PREV]=mainPrev;coast.history=saved;coast.taa=oldAA;
+ glNamedFramebufferTexture(or2_target,GL_COLOR_ATTACHMENT0,or2_resolved,0);
+ glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+ glPopClientAttrib();glPopAttrib();glUseProgram(program);glActiveTexture(unit);glMatrixMode(mode);
+ glBindBuffer(GL_ARRAY_BUFFER,buf);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,indices);
+ if(getenv("OR2_PROBE")&&(sampleCut||g_frame%60==0||sampleDraws!=samples[sampleSlot].n))
+  fprintf(stderr,"[native120] f%u ops %u indexed %u/%d moved %u world %u history %u GL %x reset %d\n",g_frame,sampleCommands,sampleDraws,samples[sampleSlot].n,sampleChanges,sampleWorld,midTick,glGetError(),sampleCut);
+ return sampleDraws&&sampleDraws==samples[sampleSlot].n;
+}
 static void flowInterpose(void){
  directSource=0;
  deferredMid=0;flowDouble=0;
  if(!current.refresh){if(pair)InterlockedExchange(&pair->readyAt[split_id-1],0);flowReset();return;}
- if(pair&&(!inRace()||flow.hz<119||flow.ready<0))InterlockedExchange(&pair->readyAt[split_id-1],0);
  if(course_loading()){flowWarm=0;flowInit();}
+ /* Both cabinets are already exchanging packets while the track loads.
+    Reserve a common start serial as soon as each swap chain is ready.
+    Never change the link packet, or the simulation rate. */
+ if(pair){
+  volatile LONG *ready=&pair->readyAt[split_id-1];
+  if(native120()&&course_loading()&&flow.ready==1&&flow.hz>=119&&
+     hdr.state==PRESENT_SPLIT_SDR&&hdr.swap){
+   if(!*ready)InterlockedExchange(ready,serial+2);
+  }else if(!inRace()||flow.hz<119||flow.ready<0)InterlockedExchange(ready,0);
+ }
  if(!inRace()||g_pause_requested||retry_loading()||flow.captured!=g_frame){flowReset();return;}
- /* The solo SDR swap chain is already live from the title screen.
-    Start as soon as two consecutive race images exist. Preserve the
-    warm-up on output paths that still switch surfaces at race entry. */
- if(!pair&&hdr.state==PRESENT_SPLIT_SDR&&hdr.swap&&flow.ready==1)flowWarm=30;
+ /* Native SDR reuses the already prepared swap chain in each seat.
+    Other paths can still require a warm-up at race entry. */
+ if((!pair||native120())&&hdr.state==PRESENT_SPLIT_SDR&&hdr.swap&&flow.ready==1)flowWarm=30;
  if(flowWarm<30){++flowWarm;return;}
- if(flow.prior+1!=g_frame)return;
+ if(!native120()&&flow.prior+1!=g_frame)return;
  flowNoOutput=hdr.state<=0;
  if(pair){
   /* Each side can have a different local frame index. Use the same
@@ -99,7 +155,12 @@ static void flowInterpose(void){
   LONG a=pair->readyAt[0],b=pair->readyAt[1];
   if(!a||!b||serial<a||serial<b)return;
  }
- if(flowNoOutput||!flowMake()){
+ if(native120()&&!sampleReady){
+  if(getenv("OR2_PROBE"))fprintf(stderr,"[native120] incomplete f%u ops %u indexed %u/%d\n",
+    g_frame,sampleCommands,sampleDraws,samples[sampleSlot].n);
+  return;
+ }
+ if(flowNoOutput||(!native120()&&!flowMake())){
   if(pair)InterlockedExchange(&pair->readyAt[split_id-1],0);
   return;
  }

@@ -227,7 +227,7 @@ static LgXrSight g_sight;
 static GLint    g_menu_vp[4];           /* this frame's first sub-viewport a screen 3D draw used (LINDBERGH_HUD_LOG) */             /* the lens the screen was sized by at this frame's first 2D draw on it */
 
 /* ---- the recording ---- */
-enum { OP_CALL, OP_UNMAP, OP_PTR };
+enum { OP_CALL, OP_UNMAP, OP_PTR, OP_SDX_MARKER };
 typedef struct { unsigned char kind; HleId id; HleHandler fn; uint32_t va, n; GLenum target; } Op;
 static Op      *g_ops;
 static unsigned g_nops, g_cap;
@@ -2058,7 +2058,7 @@ static void pointer_arg(const char *n, int *idx, uint32_t *bytes, uint8_t *kind)
         { "glProgramParameter4fvNV", 2, 16 }, { "glProgramParameter4dvNV", 2, 32 },
         { "glProgramEnvParameter4fv", 2, 16 }, { "glProgramLocalParameter4fv", 2, 16 },
         { "glLightfv", 2, 16 }, { "glLightModelfv", 1, 16 }, { "glMaterialfv", 2, 16 },
-        { "glPointParameterfvARB", 1, 12 }, { "glNormal3fv", 0, 12 }, { "glVertex3fv", 0, 12 },
+        { "glPointParameterfv", 1, 12 }, { "glPointParameterfvARB", 1, 12 }, { "glNormal3fv", 0, 12 }, { "glVertex3fv", 0, 12 },
         { "glVertex2fv", 0, 8 }, { "glTexCoord2fv", 0, 8 }, { "glMultiTexCoord2fvARB", 1, 8 },
         { "glMultiTexCoord2fv", 1, 8 }, { "glVertexAttrib4fvARB", 1, 16 }, { "glClipPlane", 1, 32 },
     };
@@ -2251,6 +2251,7 @@ static Op *op_new(void)
     return &g_ops[g_nops++];
 }
 
+static int sdxRecording;
 static void record(CPU *c, HleId id, HleHandler fn, const char *n)
 {
     const Cls *k = cls(id);
@@ -2265,7 +2266,7 @@ static void record(CPU *c, HleId id, HleHandler fn, const char *n)
         o->kind = OP_UNMAP; o->target = A32(0); o->va = va; o->n = (uint32_t)size;
         return;
     }
-    if (k->live) return;
+    if (k->live && !(sdxRecording && k->kind == K_FBTEX2D)) return;
     if (k->track) track_arrays(c, k->track);
     uint32_t va = arena_take(ARGS * 4);
     if (!va) { g_overflow++; return; }
@@ -2616,7 +2617,17 @@ static void stereo_gl_call_inner(CPU *c, HleId id, HleHandler fn)
         } else
             fprintf(stderr, "[map] %s %#x %#x %#x %#x %#x %#x\n", nm, a[0], a[1], a[2], a[3], a[4], a[5]);
     }
-    if (!g_on) { fn(c); return; }
+    if (!g_on) {
+        if (sdxRecording) {
+            static signed char skip[HLE_ID_MAX];
+            if (!skip[id]) {
+                const char *name = hle_name(id);
+                skip[id] = strstr(name,"OcclusionQuery") ? 1 : -1;
+            }
+            if (skip[id] < 0) record(c,id,fn,hle_name(id));
+        }
+        fn(c); return;
+    }
     const char *n = hle_name(id);
 #ifdef LINDBERGH_GL4ES
     if (gl4es_mv_trace) {   /* the dump frame with LIBGL_MV_CHECK: which call fails */
@@ -2643,6 +2654,68 @@ static void stereo_gl_call_inner(CPU *c, HleId id, HleHandler fn)
     }
     exec(c, id, fn);
     trace_draw(n);
+}
+
+/* SDX uses the same transient client-array snapshots as stereo, but the
+ * second draw goes to a different time sample on the same display. */
+int sdx_record_begin(void)
+{
+    if (g_on || g_gl_hook != stereo_gl_call || sdxRecording) return 0;
+    if (!g_arena) {
+        void *a = guest_alloc(ARENA_SIZE,64);
+        if (!a) return 0;
+        g_arena = H2G(a);
+    }
+    g_nops = g_nfmt = g_arena_used = g_overflow = 0;
+    sdxRecording = 1;
+    return 1;
+}
+void sdx_record_marker(unsigned marker)
+{
+    if (!sdxRecording) return;
+    Op *o = op_new();
+    if (o) { o->kind = OP_SDX_MARKER; o->n = marker; }
+    else ++g_overflow;
+}
+unsigned sdx_record_end(void)
+{
+    if (!sdxRecording) return 0;
+    sdxRecording = 0;
+    return g_overflow ? 0 : g_nops;
+}
+void sdx_render_sample(void (*marker)(unsigned))
+{
+    Arr live[ARR_COUNT];
+    memcpy(live,g_arr,sizeof live);
+    CPU cpu = {0};
+    int reflectionFace = 0;
+    for (unsigned i=0;i<g_nops;i++) {
+        Op *o = &g_ops[i];
+        if (o->kind == OP_SDX_MARKER) { marker(o->n); continue; }
+        if (o->kind == OP_PTR) {
+            g_arr[o->target] = g_ptr_fmt[o->n];
+            replay_pointer((int)o->target,o->va);
+        } else if (o->kind == OP_UNMAP) {
+            glBufferSubData(o->target,0,(GLsizeiptr)o->n,G2H(o->va));
+        } else {
+            /* The SDX cube faces are offscreen passes with no midpoint
+             * transforms or TAA. Reuse this tick's completed reflection.
+             * Replay all state changes and attachment transitions. */
+            int kind = cls(o->id)->kind;
+            if (kind == K_BINDFB && rd32(o->va) != GL_READ_FRAMEBUFFER)
+                reflectionFace = 0;
+            if (kind == K_FBTEX2D && rd32(o->va) != GL_READ_FRAMEBUFFER &&
+                rd32(o->va+4) == GL_COLOR_ATTACHMENT0) {
+                unsigned face = rd32(o->va+8);
+                reflectionFace = face >= GL_TEXTURE_CUBE_MAP_POSITIVE_X &&
+                    face <= GL_TEXTURE_CUBE_MAP_NEGATIVE_Z && rd32(o->va+12);
+            }
+            if (reflectionFace && (kind == K_CLEAR || is_draw(kind))) continue;
+            cpu.esp = o->va;
+            o->fn(&cpu);
+        }
+    }
+    memcpy(g_arr,live,sizeof live);
 }
 
 /* ---- per frame ---- */
