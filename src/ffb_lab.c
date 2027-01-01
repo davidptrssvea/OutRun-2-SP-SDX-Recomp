@@ -1,4 +1,4 @@
-/* Wheel Test 19 T300. Standalone bench for one verified X actuator.
+/* Wheel Test 20. Standalone bench for one verified X actuator.
    No game data, no settings file, no automatic motor tests. */
 #define COBJMACROS
 #define SDL_MAIN_HANDLED
@@ -79,7 +79,7 @@ static void saveReport(void){
   swprintf(base,80,scanOnly?L"FFB-input-%03d.txt":L"FFB-report-%03d.txt",i);
   HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
   if(f==INVALID_HANDLE_VALUE){if(GetLastError()==ERROR_FILE_EXISTS)continue;return;}
-  const char header[]="SDX Wheel Test 19 T300 / FFB Lab / driver status is not a torque measurement\r\n";
+  const char header[]="SDX Wheel Test 20 / FFB Lab / driver status is not a torque measurement\r\n";
   char summary[160];
   int len=snprintf(summary,sizeof summary,"Session / %u attempts / %s / review before sharing\r\n",attempts,historyWrapped?"oldest entries omitted":"full history");
   DWORD w;int ok=WriteFile(f,header,sizeof header-1,&w,NULL)&&w==sizeof header-1&&
@@ -461,7 +461,7 @@ static void banner(HDC d){
  POINT beach[]={{751,87},{809,75},{880,69},{880,92}};
  polyInk(d,beach,4,RGB(68,31,102));palm(d,790,39,1.08f);palm(d,854,65,.77f);
  RestoreDC(d,clip);
- label(d,tag,32,14,ice,"O U T R U N   2   S P      /      W H E E L   T E S T   1 9    T300");
+ label(d,tag,32,14,ice,"O U T R U N   2   S P      /      W H E E L   T E S T   2 0");
  const char *name=scanOnly?"Input scan":"FFB Lab";
  label(d,title,33,38,RGB(224,34,113),"%s",name);label(d,title,30,35,paper,"%s",name);
  bar(d,0,118,W,3,ice);
@@ -672,7 +672,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE prior,LPSTR args,int show){
  int preview=!strcmp(args,"--check-ui")||!strcmp(args,"--check-scan");
  SDL_SetMainReady();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|(preview?0:SDL_INIT_JOYSTICK|(scanOnly?0:SDL_INIT_HAPTIC))))return 2;
- window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 19 T300",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
+ window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 20",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
  SDL_SysWMinfo info;SDL_VERSION(&info.version);
  if(!window||!SDL_GetWindowWMInfo(window,&info))return 3;
  hwnd=info.info.win.window;

@@ -412,6 +412,8 @@ static void wtRecord(Wheel *w,float axis,float shake,float angle,int test){
  }
 }
 static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling,int race,Uint32 sample){
+ /* Retain the Link in-game ceiling at the device boundary as well. */
+ if(w->model==WT_LINK&&ceiling!=0&&ceiling!=5)goto cut;
  if(torque!=0||w->waitingAxis){
   int raw;
   if(!wtDIAxisRead(&w->native,&raw,!w->waitingAxis)||!isfinite(pos)){
@@ -422,18 +424,30 @@ static int wtNativeSend(Wheel *w,float torque,Uint32 now,float pos,int ceiling,i
   /* The mixer polls faster than SDL publishes frames. Stop immediately
      on disagreement. Only a running race may wait, at zero force, for
      a new matching sample. Never reacquire during this check. */
-  if(w->waitingAxis&&(!race||now-w->mismatchAt>=40)){
+  int link=w->model==WT_LINK;
+  if(w->waitingAxis&&(!race||now-w->mismatchAt>=40||now-sample>=40)){
    fprintf(stderr,"[wheel] DirectInput axis timeout X %+.3f SDL %+.3f age %u ms\n",axis,pos,now-sample);
    goto cut;
   }
-  if(fabsf(axis-pos)>.15f||(w->waitingAxis&&sample==w->mismatchSample)){
+  /* Link has two actuator descriptors. Only the verified X is used.
+     Require two different game samples after a disagreement. A transient
+     centre read before the first write can also wait with the motor off. */
+  int disagree=fabsf(axis-pos)>.15f||(link&&fabsf(pos)>.045f&&
+      (axis*pos<=0||fabsf(axis)<.01f));
+  if(disagree||(w->waitingAxis&&sample==w->mismatchSample)){
+   if(disagree&&w->waitingAxis){w->waitingAxis=1;w->mismatchSample=sample;}
    if(!w->waitingAxis){
     fprintf(stderr,"[wheel] DirectInput axis mismatch X %+.3f SDL %+.3f age %u ms, stopping output\n",axis,pos,now-sample);
-    if(!race||!w->native.running||now-sample>=40||!wtDIStop(&w->native))goto cut;
+    int centreRead=link&&fabsf(axis)<.01f&&fabsf(pos)>.045f;
+    if(!race||(!w->native.running&&!centreRead)||now-sample>=40||!wtDIStop(&w->native))goto cut;
     w->waitingAxis=1;w->mismatchAt=now;w->mismatchSample=sample;w->driver=0;
    }
    w->filter=(WTFilter){0};return 0;
   }
+  if(link&&w->waitingAxis==1){
+   w->waitingAxis=2;w->mismatchSample=sample;return 0;
+  }
+  if(w->waitingAxis)fprintf(stderr,"[wheel] model %d steering resynced after %u ms / X %+.3f SDL %+.3f\n",w->model,now-w->mismatchAt,axis,pos);
   w->waitingAxis=0;
  }
  if(!wtDIWrite(&w->native,torque,ceiling,now))goto cut;
@@ -667,7 +681,9 @@ enum {FEEL_PHYSICS,FEEL_ORIGINAL,FEEL_COMBINED};
 typedef struct {
  unsigned kerbSides;Uint32 kerbAt;
  int source,race,menu,tuning,method,tyreFeel;    /* menu: car or course selection */
- int r3Select;
+ int r3Select,r3Load;
+ float contactSide;
+ Uint32 contactAt;
  int seat[2];             /* the seat each slot's wheel belongs to, -1 for none */
  int slot;                /* the driver's */
  int force,vibration,haptic[5],trim[3];
@@ -679,6 +695,20 @@ typedef struct {
    one frame between force updates. Do not copy a contact across a pause. */
 static void wtContactFrame(WheelFrame *next,const WheelFrame *prev){
  next->kerbAt=next->kerbSides=0;
+ next->contactSide=0;next->contactAt=0;
+ /* Carry the side of a verified wall or flank hit to the board page.
+    The board can start one frame later. Never infer a side from steering. */
+ if(next->source==FEEL_ORIGINAL&&next->race&&(unsigned)next->slot<2&&prev->race&&
+    next->since==prev->since&&next->slot==prev->slot&&prev->seat[next->slot]==next->seat[next->slot]&&
+    next->source==prev->source&&next->method==prev->method&&next->car.speed>5){
+  const WheelCar *car=&next->car;
+  if(car->walls!=prev->car.walls||car->bumps!=prev->car.bumps){
+   next->contactSide=car->walls!=prev->car.walls?car->wallSide:car->bumpFlank?car->bumpSide:0;
+   next->contactAt=next->at;
+  }else if(prev->contactSide&&next->at-prev->contactAt<120){
+   next->contactSide=prev->contactSide;next->contactAt=prev->contactAt;
+  }
+ }
  if((unsigned)next->slot>=2||!next->race||!next->method||next->source==FEEL_ORIGINAL)return;
  const WheelCar *c=&next->car;
  unsigned sides=!!(c->left&GROUND_KERB)|(!!(c->right&GROUND_KERB)<<1);
@@ -741,7 +771,7 @@ static WheelFrame wheelFrame;
 static SDL_SpinLock frameLock;
 static SDL_atomic_t menuMoves,menuChoices;
 static struct {
- int seat,gear,crash,outside,shiftSign,bumps,carHit,flank,walls;
+ int seat,gear,crash,outside,shiftSign,bumps,carHit,flank,walls,wallHit;
  float slide,lastSlide,noise,impact,flex,priorSteer,trail;
  Uint32 last,shiftAt,impactAt,seed;
  int moves,choices,notchSign,choice;Uint32 notchAt;
@@ -769,7 +799,10 @@ static float wtTyreCue(const WheelFrame *s,float dt,float slide,int hit){
   feel.flex=feel.priorSteer=feel.trail=0;return 0;
  }
  float steer=fabsf(s->steering),slip=fabsf(slide);
- float turn=wtEase(.004f,.065f,steer);
+ /* In a sustained drift the car is still sliding at steering zero.
+    Fade the release with slip instead of snapping back at the crossing. */
+ float drifting=wtEase(10.f,24.f,slip);
+ float turn=fmaxf(drifting,wtEase(.004f,.065f,steer));
  float speed=wtEase(24.f,155.f,c->speed);
  float load=turn*(.55f+.45f*wtEase(.25f,3.0f,slip));
  float release=wtEase(3.0f,9.0f,slip);
@@ -790,7 +823,7 @@ static float wtTyreCue(const WheelFrame *s,float dt,float slide,int hit){
  }
  float tau=target<feel.flex?.039f:.075f;
  feel.flex+=(target-feel.flex)*(-expm1f(-dt/tau));
- float gate=wtEase(.003f,.025f,steer);
+ float gate=fmaxf(drifting,wtEase(.003f,.025f,steer));
  return (s->tyreFeel==4?1.f:s->tyreFeel/3.f)*gate*feel.flex;
 }
 /* Split baseline return and corner load smoothly. Both share the original
@@ -798,7 +831,7 @@ static float wtTyreCue(const WheelFrame *s,float dt,float slide,int hit){
 static float wtTrim(const WheelFrame *s,int i){
  return 1.f+.1f*SDL_clamp(s->trim[i],-10,10);
 }
-static float wtBend(const WheelFrame *s){
+static float wtBaseBend(const WheelFrame *s){
  float load=wtEase(.015f,.18f,fabsf(s->steering))*unit(s->car.speed/80.f);
  float bend=wtTrim(s,1);
  /* Extra corner weight is opt-in. Blend in earlier on shallow bends
@@ -810,6 +843,16 @@ static float wtBend(const WheelFrame *s){
   return wtTrim(s,0)*(1-load)+load+(bend-1.f)*(load+grip*fmaxf(0,early-load));
  }
  return wtTrim(s,0)*(1-load)+bend*load;
+}
+/* The R3 gets more steering load on gripped tarmac, with a continuous
+   handover to the normal drift spring. Do not scale impacts or the carrier. */
+static float wtBend(const WheelFrame *s){
+ float base=wtBaseBend(s);
+ if(!s->r3Load||!s->race||s->source!=FEEL_PHYSICS||s->car.crash||s->car.wall||
+    ((s->car.left|s->car.right)&(GROUND_OUT|GROUND_KERB)))return base;
+ float grip=1.f-wtEase(3,10,fabsf(s->car.slide));
+ float load=wtEase(.015f,.105f,fabsf(s->steering))*wtEase(40,100,s->car.speed);
+ return base*(1.f+.35f*load*grip*unit(wtTrim(s,1)));
 }
 /* A strong spring can use the whole output limit and hide or cancel a hit.
    Ease it off for a moment so the knock keeps its share of the limit.
@@ -839,7 +882,12 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  feel.walls=c->walls;
  /* The slide often jumps just before the wall is reported. Its push replaces
     that knock, which has no true side. */
- int accept=!feel.impactAt||now-feel.impactAt>250||(wall&&!feel.flank);
+ /* The contact counters already debounce a sustained scrape. Give a
+    separate wall or a confirmed side priority over a slide transient.
+    A later crash flag must not reverse the directional hit. */
+ int accept=!feel.impactAt||now-feel.impactAt>250||wall||
+   (bump&&(!feel.carHit||(!feel.wallHit&&c->bumpFlank&&
+      (!feel.flank||c->bumpSide*feel.impact<0))||now-feel.impactAt>=90));
  if(bump||wall)
   fprintf(stderr,"[wheel] impact car %d wall %d / %s / previous %u ms / mix %.2f\n",
     c->bumps,c->walls,accept?"new cue":"within 250 ms, previous cue retained",
@@ -857,7 +905,7 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
   feel.impactAt=now;feel.impact=side*(.35f+.5f*fminf(c->speed/150,1));
   /* Another car: the side it touched, and harder for a bigger jolt. Most
      contacts are light, so even those start well above a wall's softest. */
-  feel.carHit=wall||(bump&&!solid);feel.flank=wall||(feel.carHit&&c->bumpFlank);
+  feel.wallHit=wall;feel.carHit=wall||(bump&&(!solid||c->bumpFlank));feel.flank=wall||(feel.carHit&&c->bumpFlank);
   if(wall)feel.impact=c->wallSide*(.70f+.30f*c->wallPower);
   else if(feel.carHit)feel.impact=c->bumpSide*(.70f+.30f*c->bumpPower);
  }
@@ -933,14 +981,15 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  /* Pages 12 to 15 are the road's, the others knocks. + is left there. */
  if(board&&board->page>=0)push-=board->level*(board->page>=12?road*.35f:impacts*.5f);
  f.tyre=wtTyreCue(s,dt,feel.slide,hit||bump||wall);
- /* Don't let the +.25 drift spring cancel the release. Preserve some
-    countersteer and ease the target back towards centre during long slides. */
+ /* Keep the established tyre unloading, but retain nearly half the
+    countersteer target at maximum release (previously one fifth).
+    The transition no longer depends on crossing the steering dead zone. */
  if(f.tyre<0&&sliding>0){
   float release=unit(-f.tyre/.42f)*sliding;
   float driftPart=drift*.25f*sliding;
   float keep=1.f-release*driftPart/fmaxf(.001f,driftPart+steer*(.10f+.45f*powf(pace,.7f)));
   f.spring*=keep;f.saturation*=keep;
-  f.centre*=1.f-.8f*release;
+  f.centre*=1.f-.52f*release;
  }
  f.position=wheel;f.pace=pace;f.assist=unit(steer);
  f.constant=push;
@@ -982,7 +1031,10 @@ static WheelForces boardForces(const WheelFrame *s,const BoardFeel *b){
  WheelForces f={0};
  if(s->race)steer*=wtBend(s);
  if(s->race&&kind==3)master*=wtTrim(s,2);
- f.constant=-(b->torque*steer+b->knock*master*share(s->haptic[kind],defaults.haptic[kind]));
+ float kick=-b->knock;
+ if(s->race&&s->source==FEEL_ORIGINAL&&b->page>=0&&kind==2&&fabsf(s->contactSide)==1.f)
+  kick=copysignf(fabsf(kick),s->contactSide);
+ f.constant=-b->torque*steer+kick*master*share(s->haptic[kind],defaults.haptic[kind]);
  f.spring=b->spring*steer;f.saturation=b->saturation*steer;f.centre=b->centre;
  f.damper=b->damper*steer;f.sine=b->sine*master;f.period=b->period;
  return f;
@@ -1003,7 +1055,10 @@ static int wheelStep(const WheelFrame *s,Uint32 now){
   or2_board_feel(s->seat[slot],now,&b);
   if(b.page>=0&&b.next<wait)wait=b.next<1?1:b.next;
   if(s->source==FEEL_ORIGINAL){
-   f=boardForces(s,&b);
+   /* Only the active seat owns the captured car contact. */
+   if(s->contactSide&&(slot!=s->slot||now-s->contactAt>=120)){
+    WheelFrame neutral=*s;neutral.contactSide=0;f=boardForces(&neutral,&b);
+   }else f=boardForces(s,&b);
    if(s->race&&wt.t300Arc&&wheels[slot].model==300&&s->force>0&&f.spring>0)
     f.assist=unit(share(s->force,defaults.force));
    /* Some selection pages publish no spring. Use the existing light
@@ -1333,6 +1388,7 @@ static void wheel_effects(void){
   s.car=c;
  }
  if(wtPad(g_pad[slot]))s.steering=wtSteering(g_pad[slot])/32767.f;
+ s.r3Load=race&&wheels[slot].model==WT_R3&&current.wheel==FEEL_PHYSICS;
  s.tyreFeel=current.wheel==FEEL_ORIGINAL?0:current.tyreFeel;
  memcpy(s.trim,current.trim,sizeof s.trim);
  s.method=current.output.method;s.tuning=current.ffbTune;s.force=current.force;s.vibration=current.vibration;memcpy(s.haptic,current.haptic,sizeof s.haptic);

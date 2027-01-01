@@ -1,5 +1,5 @@
-OUTRUN 2 SP SDX     /     RATTEST 19 T300
-Windows x64, experimentell version baserad på Wheel Test 19.
+OUTRUN 2 SP SDX     /     RATTEST 20
+Windows x64, experimentell version. Använd en ny mapp.
 
 T300RS / GT
 Använd en ny mapp. Spara den gamla installationen. När 270°-läget
@@ -19,7 +19,7 @@ TEST I SEX STEG
    Start.exe → W. Kontrollera styrning och pedaler utan kraft.
    På CSL DD växlar Tab mellan enheterna. Spara rätt val med Enter.
 3. F slår av eller på FFB. När du aktiverar FFB börjar du på 5 %.
-   Spara med Enter. Kontrollera Wheel Test 19 T300 i Local/runtime.log.
+   Spara med Enter. Kontrollera Wheel Test 20 i Local/runtime.log.
 4. Kör Single Player. Öppna Paus → Force feedback och välj Enhanced.
    Prova Tyre feel → Medium och välj Apply settings.
 5. Testa en kurva. Vill du ha mer motstånd, höj Corner resistance
@@ -27,7 +27,20 @@ TEST I SEX STEG
 6. Om ratten känns förutsägbar kan du jämföra två nivåer på Race
    strength. Behåll övriga värden. Avbryt vid oväntade rörelser.
 
-NYTT I RATTEST 19 T300
+NYTT I RATTEST 20
+• T300RS har valfri 270°-styrning. Välj metod och gräns på samma sida
+  i FFB Lab. Jämför fjädern vid 10–16 % rattutslag med händerna på ratten.
+• MOZA R3 får mer kurvmotstånd på asfalt i Enhanced. Jämför vid samma
+  hastighet, rattutslag och Race strength som tidigare.
+• Prova en lång sladd i Enhanced och känn efter drag genom mittläget.
+  Jämför två separata väggträffar med att skrapa längs ett räcke.
+• Simucube Link kräver två nya samstämmiga avläsningar inom 40 ms
+  efter en avvikelse. Gränsen i loppet är fortfarande 5 %.
+• G920 och G923 behöver fler fysiska prov. Pausa och återuppta fyra
+  gånger. Starta sedan om loppet och jämför samma kurva.
+• I pausmenyn finns fortfarande bara lägena Original och Enhanced.
+
+RATTAR OCH FFB LAB
 R3 och Simucube Link kan nu prova DirectInput även om enheten rapporterar
 två kraftaxlar. Endast en verifierad X/Y-kombination godtas i så fall.
 FFB Lab testar styrningen utan kraft. Fäst ratten, håll låg kraft i basen
