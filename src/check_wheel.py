@@ -1,4 +1,4 @@
-"""Exercise Wheel Test 18 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
+"""Exercise Wheel Test 19 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
 Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
 No SDL library, game files, graphics driver or physical controller required.
 """
@@ -956,6 +956,8 @@ static void wt16Tests(void){
  w->raceLimit=0;w->restoreChecked=0;w->binding++;
  assert(wtOffer(0,0)&&wtRisk.to==65&&wtRaceCap(w)==20);
  wtTuneControl(1,0,0);
+ assert(wtWriteRace(WT_R12,30));w->restoreChecked=0;
+ assert(!wtOffer(0,0)&&wtRaceCap(w)==30&&!wtHighAccepted(w));
  assert(wtWriteRace(WT_R12,5));w->restoreChecked=0;
  assert(!wtOffer(0,0)&&wtRaceCap(w)==5);
  assert(wtWriteRace(WT_R12,0));w->restoreChecked=0;
@@ -1029,30 +1031,42 @@ static void wt11Tests(void){
  current=draft=defaults;draft.output=(WTControl){.method=1,.rotation=7,.minimum=4};
  draft.force=6;opened=0;connected=1;simulatedSteer=12000;split_id=0;
  page=WHEEL_TUNE;row=6;wrongDevice=0;
- wtTuneControl(0,0,1);assert(page==WHEEL_RISK&&!row&&!w->raceLimit);
- now+=1100;wtTuneControl(0,1,0);assert(page==WHEEL_TUNE&&row==6&&!w->raceLimit);
- wtTuneControl(0,0,1);row=1;wtTuneControl(0,1,0);assert(!w->raceLimit);
- wtTuneControl(0,0,1);row=1;now+=1100;wtTuneControl(1,0,0);assert(!w->raceLimit);
- wtTuneControl(0,0,1);row=1;now+=1100;wheelCut.value=1;wtTuneControl(0,1,0);assert(!w->raceLimit);wheelCut.value=0;
- wtTuneControl(0,0,1);row=1;now+=1100;wrongDevice=1;wtTuneControl(0,1,0);assert(!w->raceLimit);wrongDevice=0;
+ for(int n=10;n<=30;n+=5){
+  wtTuneControl(0,0,1);assert(page==WHEEL_TUNE&&wtRaceCap(w)==n&&!wtHighAccepted(w));
+ }
+ for(int reason=0;reason<8;reason++){
+  wtTuneControl(0,0,1);assert(page==WHEEL_RISK&&!row&&wtRisk.to==35);
+  row=reason!=0;
+  now+=reason==1?900:1100;
+  if(reason==3)wheelCut.value=1;
+  if(reason==4)wrongDevice=1;
+  if(reason==5)w->binding++;
+  if(reason==6)foreground=0;
+  if(reason==7)wtProfileSlot++;
+  wtTuneControl(reason==2,1,0);
+  assert(page==WHEEL_TUNE&&row==6&&wtRaceCap(w)==30&&!wtHighAccepted(w));
+  wheelCut.value=wrongDevice=0;foreground=1;
+  if(reason==7)wtProfileSlot--;
+ }
  w->model=WT_LINK;wtTuneControl(0,0,1);assert(page==WHEEL_TUNE&&wtRaceCap(w)==5);
  w->model=300;wt.gain=0;wtTuneControl(0,0,1);assert(page==WHEEL_TUNE&&!wtRaceCap(w));wt.gain=5;
- for(int n=10;n<=100;n+=5){
-  wtTuneControl(0,0,1);assert(page==WHEEL_RISK&&!row);now+=1100;row=1;wtTuneControl(0,1,0);
-  assert(page==WHEEL_TUNE&&row==6&&wt.gain==5&&wtRaceCap(w)==n);
+ for(int n=35;n<=100;n+=5){
+  wtTuneControl(0,0,1);
+  if(n==35){assert(page==WHEEL_RISK&&!row);now+=1100;row=1;wtTuneControl(0,1,0);}
+  assert(page==WHEEL_TUNE&&row==6&&wt.gain==5&&wtRaceCap(w)==n&&wtHighAccepted(w));
  }
  wtTuneControl(0,0,1);assert(page==WHEEL_TUNE&&wtRaceCap(w)==100);
  for(int n=95;n>=5;n-=5){wtTuneControl(0,0,-1);assert(wtRaceCap(w)==n);}
  assert(!w->raceLimit);
- puts("PASS Race limits, confirmation, startup cap, F8, wrong device and Link");
  page=WHEEL_BASIC;row=FF_STRENGTH;
  wtTuneControl(0,0,-1);assert(!wtRaceCap(w)&&wt.gain==5);
- wtTuneControl(0,0,1);foreground=0;row=1;now+=1100;wtTuneControl(0,1,0);
- assert(page==WHEEL_BASIC&&row==FF_STRENGTH&&!wtRaceCap(w));foreground=1;
+ foreground=0;wtTuneControl(0,0,1);assert(!wtRaceCap(w));foreground=1;
  for(int n=5;n<=100;n+=5){
-   wtTuneControl(0,0,1);assert(page==WHEEL_RISK&&!row);row=1;now+=1010;
-   wtTuneControl(0,1,0);assert(page==WHEEL_BASIC&&row==FF_STRENGTH&&wtRaceCap(w)==n);
+   wtTuneControl(0,0,1);assert(page==WHEEL_BASIC&&row==FF_STRENGTH&&wtRaceCap(w)==n);
  }
+ w->binding++;wtChangeRaceCap(w,30);wtTuneControl(0,0,1);
+ assert(page==WHEEL_RISK&&!wtHighAccepted(w));wtTuneControl(1,0,0);
+ puts("PASS Race limits: one warning above 30%, recross, fresh binding, F8, wrong device and Link");
  for(int i=1;i<=3;i++){
   row=i+1;for(int n=0;n<15;n++)wtTuneControl(0,0,1);assert(draft.trim[i-1]==10);
   for(int n=0;n<30;n++)wtTuneControl(0,0,-1);

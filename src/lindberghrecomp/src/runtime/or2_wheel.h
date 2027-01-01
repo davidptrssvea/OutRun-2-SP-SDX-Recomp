@@ -48,6 +48,8 @@ typedef struct {
  int raceLimit; /* Active override is never read directly from disk. */
  unsigned binding;
  int restoreChecked;
+ int highAccepted,highProfile,highModel;
+ unsigned highBinding; /* Cleared on close. Never serialized. */
  float axisPeak,wavePeak,tracePeak,lastAngle;
  Uint32 testTick;
  float testPower;

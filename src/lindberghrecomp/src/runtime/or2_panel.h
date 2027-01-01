@@ -78,7 +78,7 @@ static int wtGuideAxis(int slot,float *travel){
 }
 /* Session-only force changes use the active binding, never draft settings. */
 enum {WT_STEP,WT_RESTORE,WT_SPIKE};
-static struct {int slot,model,from,to,origin,kind;Uint32 opened;unsigned binding;} wtRisk;
+static struct {int slot,model,from,to,origin,kind,profile;Uint32 opened;unsigned binding;} wtRisk;
 static int wtSaveFailed,wtStartupPrompt;
 static unsigned wtSpikeDraft;
 static int wtSpikeAvailable(int slot){
@@ -121,13 +121,16 @@ static void wtRemember(Wheel *w){
  wtSaveFailed=!wtWriteRace(w->model,wtRaceCap(w));
  if(wtSaveFailed)fprintf(stderr,"[wheel] could not save preferred race strength\n");
 }
+static int wtHighAccepted(const Wheel *w){
+ return w->highAccepted&&w->highBinding==w->binding&&w->highProfile==wtProfileSlot&&w->highModel==w->model;
+}
 static void wtAsk(int slot,int to,int kind,int origin){
  Wheel *w=&wheels[slot];
- wtRisk.slot=slot;wtRisk.model=w->model;wtRisk.binding=w->binding;
+ wtRisk.profile=wtProfileSlot;wtRisk.slot=slot;wtRisk.model=w->model;wtRisk.binding=w->binding;
  wtRisk.from=wtRaceCap(w);wtRisk.to=to;wtRisk.kind=kind;
  wtRisk.origin=origin;wtRisk.opened=SDL_GetTicks();page=WHEEL_RISK;row=0;
 }
-/* Call on the game thread while stopped. Never drive a motor from a file.
+/* Call on the game thread while stopped. High output needs session consent.
    Rebinding the same model invalidates any outstanding consent. */
 static int wtOffer(int slot,int spike){
  Wheel *w=&wheels[slot];
@@ -139,6 +142,11 @@ static int wtOffer(int slot,int spike){
  int preset=spike&&wtSpikeAvailable(slot);
  int target=preset?70:saved;
  if(target<=wtRaceCap(w))return 0;
+ if(target<=30||wtHighAccepted(w)){
+  wtChangeRaceCap(w,target);
+  if(preset)wtRemember(w);
+  return 0;
+ }
  wtAsk(slot,target,preset?WT_SPIKE:WT_RESTORE,HOME);
  fprintf(stderr,"[wheel] profile %d / %s %d%% / awaiting confirmation\n",wtProfileSlot+1,preset?"Spike R12":"remembered",target);
  return 1;
@@ -151,10 +159,11 @@ static void wtTuneControl(int back,int select,int delta){
   Wheel *w=&wheels[slot];
   if(!back&&row==1&&SDL_GetTicks()-wtRisk.opened>=1000&&slot==wtRisk.slot&&
      w->model==wtRisk.model&&w->binding==wtRisk.binding&&wtRaceCap(w)==wtRisk.from&&
-     wtRisk.to>wtRisk.from&&wtRisk.to<=100&&!(wtRisk.to%5)&&wtRaiseOK(slot)&&
+     wtRisk.profile==wtProfileSlot&&wtRisk.to>30&&wtRisk.to>wtRisk.from&&wtRisk.to<=100&&!(wtRisk.to%5)&&wtRaiseOK(slot)&&
      ((wtRisk.kind==WT_STEP&&wtRisk.to==wtRisk.from+5)||
       (wtRisk.kind==WT_RESTORE&&wtRisk.to==wtReadRace(w->model))||
       (wtRisk.kind==WT_SPIKE&&wtRisk.to==70&&wtSpikeAvailable(slot)))){
+    w->highAccepted=1;w->highBinding=w->binding;w->highProfile=wtProfileSlot;w->highModel=w->model;
     wtChangeRaceCap(w,wtRisk.to);
     if(wtRisk.kind!=WT_RESTORE)wtRemember(w);
   }
@@ -174,8 +183,12 @@ static void wtTuneControl(int back,int select,int delta){
     }
   }else if(cap<100&&wtRaiseOK(slot)){
     int saved=select&&!delta?wtReadRace(w->model):-1;
-    if(saved>cap)wtAsk(slot,saved,WT_RESTORE,page);
-    else wtAsk(slot,cap+5,WT_STEP,page);
+    int target=saved>cap?saved:cap+5;
+    if(target>30&&!wtHighAccepted(w))wtAsk(slot,target,saved>cap?WT_RESTORE:WT_STEP,page);
+    else{
+     wtChangeRaceCap(w,target);
+     if(saved<=cap)wtRemember(w);
+    }
   }
   SDL_UnlockJoysticks();
   return;
@@ -570,11 +583,12 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
     wheels[slot].model==WT_LINK?L"Simucube Link stays locked at 5%.":
     !wtRaiseOK(slot)?L"Check your wheel and apply settings to retry.":
     wtRaceCap(&wheels[slot])==100?L"Maximum. Left lowers and saves immediately.":
-    L"Left lowers now. Right asks before raising by 5%.";
+    wtHighAccepted(&wheels[slot])?L"Left / right adjusts by 5%. Saved immediately.":
+    L"Adjust by 5%. Confirm once above 30%.";
    if(wtRaiseOK(slot)){
     int saved=wtReadRace(wheels[slot].model);
     if(saved>wtRaceCap(&wheels[slot])){
-     swprintf(sub,128,L"Enter to review saved strength (%d%%). Right adds 5%%.",saved);
+     swprintf(sub,128,L"Enter to restore saved strength (%d%%). Right adds 5%%.",saved);
      help=sub;
     }
    }
@@ -583,7 +597,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
   if(k==FF_DRIVER)help=L"Share one wheel or switch devices between drivers.";
   if(k==FF_SPIKE)help=wtSpikeDraft?L"Apply to save. Confirm 70% separately or stay low.":L"Use 180 degrees in Pit House. Enter loads the mix.";
   if(k==FF_RESET)help=L"Restore centring, corner and road to 100%.";
-  if(k==FF_APPLY)help=L"Race strength is saved separately when confirmed.";
+  if(k==FF_APPLY)help=L"Race strength saves immediately.";
   if(wtSaveFailed)help=L"Could not save strength. Check write access to Local.";
   pause_text(dc,hint,39,144,help,gold);
  }
@@ -593,8 +607,8 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
   pause_text(dc,item,40,161,L"Strong forces can cause injury.",gold);
   pause_text(dc,hint,40,215,L"Secure the base and wheel. Start with low driver torque.",white);
   pause_text(dc,hint,40,246,L"Keep the hardware stop within reach. F8 cuts game output.",white);
-  pause_text(dc,hint,40,277,wtRisk.to>50?L"HIGH OUTPUT. The base can deliver full torque.":L"Command only. Actual torque depends on the base.",white);
-  swprintf(sub,128,L"%hs    /    Profile %d    /    Confirm each start",wtPreset(wtRisk.model)->name,wtProfileSlot+1);
+  pause_text(dc,hint,40,277,L"Unlocks up to 100% for this wheel until you quit.",white);
+  swprintf(sub,128,L"%hs    /    Profile %d    /    Confirm once above 30%%",wtPreset(wtRisk.model)->name,wtProfileSlot+1);
   pause_text(dc,hint,40,308,sub,ice);
   pause_text(dc,hint,40,339,L"Wait one second, then choose the second option to accept.",gold);
  }
@@ -602,8 +616,8 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
   int slot=pad_slot(driver_id());
   pause_text(dc,hint,34,98,L"Race only   /   5% steps   /   100% max",ice);
   pause_text(dc,hint,39,153,!wt.gain?L"Enable FFB with W in the launcher first.":!wtRaiseOK(slot)?
-   L"Requires a supported, connected wheel with active FFB.":L"Left lowers. Right opens the warning before each increase.",gold);
-  swprintf(sub,128,L"Startup %d%%   /   Confirm each start   /   F8 cuts forces",wt.gain);
+   L"Requires a supported, connected wheel with active FFB.":L"Left / right adjusts by 5%. Saved immediately.",gold);
+  swprintf(sub,128,L"Startup %d%%   /   Confirm once above 30%%   /   F8 cuts forces",wt.gain);
   pause_text(dc,hint,39,180,sub,ice);
  }else if(page==WHEEL_TUNE){
   const wchar_t *tips[]={L"Measure rotation and fine-tune forces",L"Shape the steering response",L"Ease compensation as steering speeds up",L"Extra resistance at higher speeds",L"Progressive stop over the last 10%",L"Inspect recent force commands",L"Session limit",L"Apply in Wheel setup to save"};

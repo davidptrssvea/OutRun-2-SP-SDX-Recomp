@@ -1,4 +1,4 @@
-/* Wheel Test 18. Standalone bench for one verified X actuator.
+/* Wheel Test 19. Standalone bench for one verified X actuator.
    No game data, no settings file, no automatic motor tests. */
 #define COBJMACROS
 #define SDL_MAIN_HANDLED
@@ -26,12 +26,19 @@ static WTNative native;
 static int effectId=-1,method=X_AXIS,limit=2,kind,stage,active,cut,device=-1,driver=-1;
 static int model,vid,pid,peak,checked,played,held,observed=-1,priorTest;
 static Uint32 start,last,stopAt,warningAt;
-static int proposed,quickRequest,pulseOnce,testLimit,lowPulseOK;
-static int pulseCap(void){return pulseOnce&&!kind?20:limit;}
+static int proposed,quickRequest,pulseOnce,testLimit,customPulse;
+static int pulseCap(void){return pulseOnce&&!kind?pulseOnce:limit;}
 static int validLabLimit(int cap){return cap==2||(cap>=5&&cap<=30&&cap%5==0);}
-static void clearPulse(void){quickRequest=pulseOnce=lowPulseOK=0;}
-static void resetLimit(void){limit=2;proposed=0;clearPulse();}
-static char history[16384],message[160],saved[128];
+static void clearPulse(void){quickRequest=pulseOnce=0;}
+static void resetLimit(void){limit=2;customPulse=proposed=0;clearPulse();}
+static char history[262144],message[160],saved[128];
+static int options,tracking,failed,completed,historyWrapped;
+static Uint32 stableAt,lastSample;
+static float anchor;
+static unsigned attempts;
+static int defaultMethod(int m){
+ return m==WT_KD3||m==WT_LINK||m==WT_R3?NATIVE:X_AXIS;
+}
 static size_t used;
 static int scanOnly,axisSeen,axisLo[16],axisHi[16],lastButton;
 static void sampleInputs(void){
@@ -45,10 +52,11 @@ static void sampleInputs(void){
 }
 
 static void record(const char *fmt,...){
+ saved[0]=0;
  char s[400];va_list a;va_start(a,fmt);vsnprintf(s,sizeof s,fmt,a);va_end(a);
  size_t n=strlen(s);if(used+n+2>=sizeof history){
   char *skip=strchr(history+1024,'\n');if(!skip)return;
-  used-=skip+1-history;memmove(history,skip+1,used);
+  historyWrapped=1;used-=skip+1-history;memmove(history,skip+1,used);
  }
  memcpy(history+used,s,n);used+=n;history[used++]='\r';history[used++]='\n';history[used]=0;
 }
@@ -67,8 +75,11 @@ static void saveReport(void){
   swprintf(base,80,scanOnly?L"FFB-input-%03d.txt":L"FFB-report-%03d.txt",i);
   HANDLE f=CreateFileW(path,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
   if(f==INVALID_HANDLE_VALUE){if(GetLastError()==ERROR_FILE_EXISTS)continue;return;}
-  const char header[]="SDX Wheel Test 18 / FFB Lab / driver status is not a torque measurement\r\n";
+  const char header[]="SDX Wheel Test 19 / FFB Lab / driver status is not a torque measurement\r\n";
+  char summary[160];
+  int len=snprintf(summary,sizeof summary,"Session / %u attempts / %s / review before sharing\r\n",attempts,historyWrapped?"oldest entries omitted":"full history");
   DWORD w;int ok=WriteFile(f,header,sizeof header-1,&w,NULL)&&w==sizeof header-1&&
+     WriteFile(f,summary,len,&w,NULL)&&w==(DWORD)len&&
      WriteFile(f,history,(DWORD)used,&w,NULL)&&w==used&&FlushFileBuffers(f);
   CloseHandle(f);
   if(ok)snprintf(saved,sizeof saved,"Saved FFB-%s-%03d.txt next to FFB-Lab.exe",scanOnly?"input":"report",i);
@@ -107,6 +118,27 @@ static int confirm(int step,float x){
 static int pose(int spring,float x){
  return isfinite(x)&&(spring?(fabsf(x)>=.045f&&fabsf(x)<=.28f):fabsf(x)<.04f);
 }
+static void checkPosition(float x){
+ if(stage>=4||!confirm(stage,x))return;
+ record("axis check %d / X %+.3f",stage+1,x);
+ stage++;tracking=0;
+ note(stage==4?"Steering verified.":"Hold the next position briefly.");
+}
+/* The guide only captures input. Enter at centre opts in to the sweep.
+   Never start or queue an effect when the last checkpoint is reached. */
+static void guide(Uint32 now){
+ if(!stage||stage>=4||cut||active||options||scanOnly||!js||held||!focused()||
+    !SDL_JoystickGetAttached(js)||(GetAsyncKeyState(VK_SPACE)&0x8000)){
+   tracking=0;return;
+ }
+ float x=position();
+ if(!confirm(stage,x)){tracking=0;return;}
+ if(!tracking||now-lastSample>100||fabsf(x-anchor)>.025f){
+   tracking=1;anchor=x;stableAt=now;
+ }
+ lastSample=now;
+ if(now-stableAt>=280)checkPosition(x);
+}
 static int allowed(int calibrated,int ready,int focus,int key,int tripped,Uint32 age,int spring){
  return calibrated==4&&ready&&focus&&key&&!tripped&&age<(spring?550u:160u);
 }
@@ -118,8 +150,9 @@ static float demand(int spring,Uint32 age,float x,int cap){
  return -strength*ramp*fmaxf(-1.f,fminf(1.f,x*7.f));
 }
 static int canQuickPulse(void){
- return !scanOnly&&model>WT_GENERIC&&stage==4&&!kind&&limit<=5&&lowPulseOK&&
-        (model!=WT_LINK||(method==NATIVE&&limit==2&&observed==1));
+ return !scanOnly&&model>WT_GENERIC&&stage==4&&!kind&&!failed&&!cut&&!active&&!options&&
+        (!pulseOnce||pulseOnce==15||pulseOnce==20)&&
+        (model!=WT_LINK||(method==NATIVE&&limit==2))&&(model!=WT_KD3||method==NATIVE);
 }
 static void finish(const char *why){
  int ok=1;
@@ -135,7 +168,8 @@ static void finish(const char *why){
  if(active){
   record("end %s / elapsed %u ms / peak command %.2f%% / status samples %d, playing %d / stop %s",
     why,SDL_GetTicks()-start,peak*.01,checked,played,ok?"ok":"failed");
-  lowPulseOK=ok&&!kind&&testLimit<=5&&peak>0&&played>0&&!strncmp(why,"Complete.",9);
+  completed=ok&&!strncmp(why,"Complete.",9);
+  failed=!completed&&strcmp(why,"Stopped.");
   stopAt=SDL_GetTicks();priorTest=peak>0;active=0;
  }
  pulseOnce=0;
@@ -147,6 +181,7 @@ static void choose(int next){
  finish("No supported wheel. Connect in PC mode and press R.");
  if(js)SDL_JoystickClose(js);
  js=NULL;stage=model=vid=pid=priorTest=0;observed=driver=-1;peak=0;
+ tracking=options=kind=failed=completed=played=checked=0;
  int count=SDL_NumJoysticks();
  axisSeen=lastButton=0;
  if(scanOnly)for(int i=0;i<count;i++){
@@ -166,6 +201,7 @@ static void choose(int next){
   if(!id)continue;
   if(!(js=SDL_JoystickOpen(i)))continue;
   device=i;vid=v;pid=p;model=id;
+  method=defaultMethod(id);
   if(!scanOnly&&(!model||!uniqueWheel())){
    record("blocked %04x:%04x / duplicate or invalid input",v,p);
    SDL_JoystickClose(js);js=NULL;model=0;note("Ambiguous wheel. Disconnect duplicate devices and press R.");continue;
@@ -173,7 +209,7 @@ static void choose(int next){
   record("selected %04x:%04x %s / %d axes / %d buttons",v,p,wtPreset(model)->name,SDL_JoystickNumAxes(js),SDL_JoystickNumButtons(js));
   if(scanOnly){note("Input only. Turn the wheel and press both pedals, then S.");break;}
   if(id==WT_KD3){method=NATIVE;limit=2;note("KD3: DirectInput only. Check steering X before testing.");}
-  else if(id==WT_LINK){method=NATIVE;limit=2;note("Link: verify X. Start with a 2% DirectInput pulse.");}
+  else if(id==WT_LINK){method=NATIVE;limit=2;note("Link: verify X. DirectInput only.");}
   else if(entries>1){
    record("entry %d / one USB wheel with %d controller entries",i,entries);
    note("This wheel has several entries. If X does not move, press Tab.");
@@ -211,16 +247,22 @@ static void expirePulse(void){
  }
 }
 static void begin(void){
- if(scanOnly||active||proposed||!focused()||!uniqueWheel()||stage!=4||!held)return;
+ if(scanOnly||options||active||failed||proposed||stage!=4||!held||!focused()||!(GetAsyncKeyState(VK_SPACE)&0x8000))return;
+ if(!kind&&!pulseOnce&&!customPulse)return;
+ /* SDL close can release joystick acquisition. Refresh the physical
+    axis before handing it to the exclusive DirectInput interface. */
+ SDL_JoystickUpdate();
+ if(!uniqueWheel()){resetLimit();stage=0;failed=1;record("Blocked: selected wheel changed");note("Check the wheel and rescan.");return;}
  if(stopAt&&SDL_GetTicks()-stopAt<750){note("Wait a second before repeating.");return;}
  if(!pose(kind,position())){note(kind?"Hold slightly off centre (5 to 28%).":"Centre the rim before the pulse.");return;}
  if(pulseOnce&&(!canQuickPulse()||SDL_GetTicks()-warningAt>=10000)){clearPulse();return;}
  testLimit=pulseCap();
+ failed=completed=0;attempts++;
  record("request %s / %s / cap %d%% / X %.3f",methods[method],kind?"spring":"pulse",testLimit,position());
  if(!connectOutput()){
   record("unavailable / no compatible output opened");
   clearPulse();priorTest=peak=played=checked=0;observed=driver=-1;
-  finish("Unavailable. No output. Press S for the force report.");return;
+  failed=1;finish("No output. Close other wheel apps and check the device.");return;
  }
  clearPulse();priorTest=peak=played=checked=0;observed=driver=-1;
  start=SDL_GetTicks();last=start-10;active=1;note("Testing. Release SPACE to stop.");
@@ -238,30 +280,38 @@ static void step(void){
  float v=demand(kind,age,x,testLimit);int ok=0;
  if(method==NATIVE){
   int raw;
-  ok=wtDIAxis(&native,&raw)&&fabsf(raw/32768.f-x)<.12f&&wtDIWrite(&native,v,testLimit,now);
+  if(!wtDIAxis(&native,&raw)){
+   record("DirectInput X read failed / SDL X %+.3f",x);
+   finish("DirectInput could not read steering. Save the report.");return;
+  }
+  if(fabsf(raw/32768.f-x)>=.12f){
+   record("axis mismatch / DirectInput X %+.3f / SDL X %+.3f",raw/32768.f,x);
+   finish("Steering readings differ. Recheck the selected wheel.");return;
+  }
+  ok=wtDIWrite(&native,v,testLimit,now);
   driver=native.running?native.lastStatus:-1;
  }else{
   effect.constant.level=(Sint16)(-32767*v);
   ok=SDL_HapticUpdateEffect(haptic,effectId,&effect)>=0&&SDL_HapticRunEffect(haptic,effectId,1)>=0;
   driver=ok&&(SDL_HapticQuery(haptic)&SDL_HAPTIC_STATUS)?SDL_HapticGetEffectStatus(haptic,effectId):-1;
  }
- if(!ok){record("write failed or X mismatch");finish("Write failed or axis mismatch. Check device.");return;}
+ if(!ok){record("%s write failed",methods[method]);finish("Driver rejected the effect. Save the report.");return;}
  int amp=(int)lroundf(10000*fabsf(v));if(amp>peak)peak=amp;
  if(driver>=0){checked++;if(driver>0)played++;}
  last=now;
 }
 static void key(SDL_Keycode k){
  if(k==SDLK_F8){resetLimit();cut=1;finish("F8");return;}
- if(k==SDLK_s&&!active){saveReport();return;}
+ if(k==SDLK_s&&!active&&!proposed&&!pulseOnce){saveReport();return;}
  if(cut||!focused()||active)return;
  if(proposed){
   if(k==SDLK_F10&&SDL_GetTicks()-warningAt>=1000&&!held&&!(GetAsyncKeyState(VK_SPACE)&0x8000)&&
      !scanOnly&&stage==4&&model>WT_GENERIC&&uniqueWheel()&&
-     (quickRequest?(proposed==20&&canQuickPulse()):(model!=WT_LINK&&proposed==limit+5&&validLabLimit(proposed)))){
+     (quickRequest?((proposed==15||proposed==20)&&canQuickPulse()):(model!=WT_LINK&&proposed==limit+5&&validLabLimit(proposed)))){
    if(quickRequest){
-    quickRequest=proposed=0;pulseOnce=1;warningAt=SDL_GetTicks();
-    record("Warning accepted / one 20%% pulse / base %d%%",limit);
-    note("20% armed for 10 s. Hold SPACE once or K to cancel.");return;
+    pulseOnce=proposed;quickRequest=proposed=0;warningAt=SDL_GetTicks();
+    record("Warning accepted / one %d%% pulse / base %d%%",pulseOnce,limit);
+    note("Pulse armed for 10 s. Hold SPACE once or K to cancel.");return;
    }
    clearPulse();
    limit=proposed;proposed=0;priorTest=peak=played=checked=0;observed=driver=-1;
@@ -271,32 +321,36 @@ static void key(SDL_Keycode k){
   if(k==SDLK_F10)return;
   quickRequest=proposed=0;note("Cancelled. Limit unchanged.");return;
  }
- if(k==SDLK_TAB||k==SDLK_r){choose(k==SDLK_TAB?device+1:0);return;}
- if(scanOnly||!js)return;
+ if(k==SDLK_TAB||k==SDLK_r){held=0;choose(k==SDLK_TAB?device+1:0);return;}
+ if(scanOnly||!js||failed)return;
  if(pulseOnce&&k!=SDLK_SPACE){
-  clearPulse();note("20% pulse cancelled. Base limit restored.");return;
+  clearPulse();note("Pulse cancelled. Base limit restored.");return;
  }
- if(k==SDLK_t){
-  if(!canQuickPulse()){note("First complete a 2% or 5% pulse with Playing status. Link also needs Y.");return;}
+ if(k==SDLK_F2||(options&&k==SDLK_RETURN)){options=!options;tracking=0;return;}
+ if(options&&k==SDLK_b){
+  kind=options=priorTest=0;customPulse=1;observed=-1;return;
+ }
+ if(options&&(k==SDLK_SPACE||k==SDLK_t||k==SDLK_g))return;
+ if(k==SDLK_t||k==SDLK_g){
+  if(!canQuickPulse())return;
   if(held||(GetAsyncKeyState(VK_SPACE)&0x8000)||!uniqueWheel())return;
-  proposed=20;quickRequest=1;warningAt=SDL_GetTicks();return;
+  proposed=k==SDLK_g?15:20;quickRequest=1;warningAt=SDL_GetTicks();return;
  }
  if(k==SDLK_RETURN&&stage<4){
   float pos=position();
   if(!confirm(stage,pos)){note("Check the rim position and X direction before continuing.");return;}
-  record("axis check %d / X %+.3f",stage+1,pos);stage++;
-  note(stage==4?"Ready. Select a method, then hold SPACE.":"Position confirmed. Continue with the next step.");return;
+  checkPosition(pos);return;
  }
  if((k==SDLK_y||k==SDLK_n)&&!priorTest){note("No command sent. Y / N needs a test with output.");return;}
  if((k==SDLK_y||k==SDLK_n)&&priorTest){
   observed=k==SDLK_y;
   record("driver's physical observation: %s",observed?"felt":"not felt");return;
  }
- if(k==SDLK_SPACE){held=1;begin();return;}
+ if(k==SDLK_SPACE){if(stage==4&&(pulseOnce||(!priorTest&&(kind||customPulse)))){held=1;begin();}return;}
  if(model==WT_KD3&&(k==SDLK_1||k==SDLK_2)){note("KD3: DirectInput only.");return;}
  if(model==WT_LINK&&(k==SDLK_l||k==SDLK_k||k==SDLK_1||k==SDLK_2)){note("Link: 2% base. T requests one verified pulse.");return;}
  if(k>=SDLK_1&&k<=SDLK_3)method=k-SDLK_1;
- else if(k==SDLK_p||k==SDLK_c)kind=k==SDLK_c;
+ else if(k==SDLK_p||k==SDLK_c){kind=k==SDLK_c;customPulse=options=0;}
  else if(k==SDLK_k)limit=limit<=5?2:limit-5;
  else if(k==SDLK_l){
   if(limit==2)limit=5;
@@ -306,10 +360,14 @@ static void key(SDL_Keycode k){
   else{proposed=limit+5;warningAt=SDL_GetTicks();return;}
  }
  else return;
+ failed=completed=0;
  clearPulse();priorTest=peak=0;observed=driver=-1;played=checked=0;note("Selection changed. No force until you hold SPACE.");
 }
-static HFONT title,body,small;
-static COLORREF ink=RGB(14,18,47),gold=RGB(255,209,71),ice=RGB(125,231,245),paper=RGB(249,249,255),pink=RGB(255,101,132);
+static HFONT title,body,small,big,tag;
+#include "games/or2/src/coast.h"
+enum { W=880,H=602 };
+static const COLORREF ink=RGB(13,16,45),gold=RGB(255,209,71),ice=RGB(128,235,248),
+ paper=RGB(252,251,255),pink=RGB(255,116,146),slate=RGB(33,40,81),muted=RGB(174,184,221),mint=RGB(105,241,199);
 static void bar(HDC dc,int x,int y,int w,int h,COLORREF color){
  RECT r={x,y,x+w,y+h};SetDCBrushColor(dc,color);FillRect(dc,&r,(HBRUSH)GetStockObject(DC_BRUSH));
 }
@@ -317,63 +375,180 @@ static void label(HDC dc,HFONT font,int x,int y,COLORREF color,const char *fmt,.
  char s[400];va_list a;va_start(a,fmt);vsnprintf(s,sizeof s,fmt,a);va_end(a);
  SelectObject(dc,font);SetTextColor(dc,color);TextOutA(dc,x,y,s,(int)strlen(s));
 }
-static void paint(void){
- HDC screen=GetDC(hwnd),dc=CreateCompatibleDC(screen);
- HBITMAP buffer=CreateCompatibleBitmap(screen,840,602);HGDIOBJ old=SelectObject(dc,buffer);
- SetBkMode(dc,TRANSPARENT);bar(dc,0,0,840,602,ink);
- label(dc,small,34,14,ice,"O U T R U N   2   S P     /     S D X                                      W H E E L   T E S T   1 8");
- label(dc,title,33,40,RGB(218,32,115),"Force feedback lab");
- label(dc,title,31,37,paper,"Force feedback lab");
- for(int k=0;k<8;k++)bar(dc,597+24*k,45-3*k,14,36+3*k,k<3?ice:k<6?gold:pink);
- bar(dc,0,102,840,3,ice);
- label(dc,body,34,120,gold,"%s   %04X : %04X",model?wtPreset(model)->name:"No verified wheel",vid,pid);
- label(dc,small,586,124,paper,"Tab   Next wheel     R   Scan");
- const char *instructions[]={"Centre the rim, then press Enter.","Turn left past -10% and press Enter.","Turn right past +10% and press Enter.","Return to centre and press Enter."};
- label(dc,body,34,159,paper,"%s",!js?"Connect a supported wheel in PC mode.":scanOnly?"Live steering input    /    X axis":stage<4?instructions[stage]:kind?"Hold the rim 5 to 28% off centre.":"Centre the rim and hold it steady.");
- float x=position();
- bar(dc,36,207,660,12,RGB(48,58,98));bar(dc,365,201,2,24,paper);bar(dc,361+(int)(x*325),200,10,26,gold);
- label(dc,body,717,197,ice,"%+.1f%%",x*100);
+static COLORREF fade(COLORREF a,COLORREF b,float f){
+ return RGB(GetRValue(a)*(1-f)+GetRValue(b)*f,GetGValue(a)*(1-f)+GetGValue(b)*f,GetBValue(a)*(1-f)+GetBValue(b)*f);
+}
+static void banner(HDC d){
+ int clip=SaveDC(d);IntersectClipRect(d,0,0,W,118);
+ for(int y=0;y<118;y++){
+  int x=532-y*2/3;
+  bar(d,x,y,W-x,1,y<84?fade(RGB(83,31,151),RGB(255,98,106),y/84.f):fade(RGB(22,193,217),RGB(23,66,156),(y-84)/34.f));
+  int k=y-72;
+  if(y>=9&&y<84&&(y<48||y%8<6)){
+   int r=(int)sqrtf(63*63-k*k);
+   bar(d,688-r,y,r*2,1,fade(RGB(255,254,144),RGB(255,159,61),y/85.f));
+  }
+  if(y>=84&&!(y%3))bar(d,648+y%11,y,55+y%19,1,gold);
+  bar(d,x-21,y,6,1,RGB(246,51,111));bar(d,x-12,y,6,1,gold);bar(d,x-3,y,6,1,paper);
+ }
+ POINT beach[]={{751,87},{809,75},{880,69},{880,92}};
+ polyInk(d,beach,4,RGB(68,31,102));palm(d,790,39,1.08f);palm(d,854,65,.77f);
+ RestoreDC(d,clip);
+ label(d,tag,32,14,ice,"O U T R U N   2   S P      /      W H E E L   T E S T   1 9");
+ const char *name=scanOnly?"Input scan":"FFB Lab";
+ label(d,title,33,38,RGB(224,34,113),"%s",name);label(d,title,30,35,paper,"%s",name);
+ bar(d,0,118,W,3,ice);
+}
+typedef struct {RECT rc;SDL_Keycode key;} Button;
+static Button buttons[16];static int countButtons;
+static void button(HDC d,int x,int y,int w,COLORREF bg,SDL_Keycode k,const char *s){
+ POINT box[]={{x+10,y},{x+w,y},{x+w-10,y+38},{x,y+38}};
+ polyInk(d,box,4,bg);
+ SelectObject(d,tag);SetTextColor(d,bg==slate?paper:ink);
+ RECT r={x,y,x+w,y+38};
+ DrawTextA(d,s,-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_NOPREFIX);
+ if(k&&countButtons<16)buttons[countButtons++]=(Button){r,k};
+}
+static void click(int x,int y){
+ /* Only keyboard holds can drive the wheel. Risk acceptance is keyboard-only. */
+ for(int i=0;i<countButtons;i++)if(PtInRect(&buttons[i].rc,(POINT){x,y})){
+  SDL_Keycode k=buttons[i].key;
+  if(k!=SDLK_SPACE&&k!=SDLK_F10)key(k);
+  break;
+ }
+}
+static void drawLab(HDC d,int connected,float x){
+ countButtons=0;
+ SetBkMode(d,TRANSPARENT);bar(d,0,0,W,H,ink);banner(d);
+ label(d,body,32,135,connected?paper:pink,"%s",connected?wtPreset(model)->name:"No wheel selected");
+ if(connected)label(d,small,386,141,muted,"%04X / %04X",vid,pid);
+ if(!active&&!proposed&&!pulseOnce&&!cut){
+  button(d,540,132,165,slate,SDLK_TAB,"Tab   Next device");
+  button(d,713,132,136,slate,SDLK_r,"R   Rescan");
+ }
+ bar(d,32,182,816,1,RGB(57,66,111));
  if(scanOnly){
-  label(dc,body,34,250,gold,"Input scan    /    No force commands");
-  label(dc,small,34,290,paper,"Move one control at a time. Tab selects a device. S saves the ranges. Esc closes.");
+  label(d,tag,34,199,mint,"INPUT ONLY     /     MOTOR OFF");
+  label(d,big,32,224,paper,connected?"Try each control":"Connect a device and press R");
+  label(d,small,34,279,ice,"Turn the wheel, press each pedal separately and try the buttons.");
   int n=0;
   for(int j=0;j<16&&n<8;j++)if((axisSeen&(1<<j))&&axisHi[j]-axisLo[j]>256){
-    label(dc,small,34+(n%2)*380,320+(n/2)*22,ice,"Axis %d     %d  to  %d",j,axisLo[j],axisHi[j]);n++;
+    label(d,small,34+(n%2)*380,320+(n/2)*28,paper,"Axis %d     %d  to  %d",j,axisLo[j],axisHi[j]);n++;
   }
+  if(lastButton)label(d,body,34,442,gold,"Last button    %d",lastButton);
+ }else if(cut||!connected){
+  label(d,tag,34,213,pink,"MOTOR OFF");
+  label(d,big,32,245,paper,cut?"Output disabled":"Check your connection");
+  label(d,small,34,310,ice,"%s",cut?"Close and reopen the lab before testing again.":message);
+  if(!cut)label(d,small,34,350,paper,"Close other wheel apps. For inputs only, run Scan-Inputs.cmd.");
+ }else if(proposed){
+  label(d,tag,34,205,pink,"WARNING     /     SUDDEN WHEEL MOVEMENT CAN CAUSE INJURY");
+  if(quickRequest)label(d,big,32,232,paper,"One %d%% pulse for 160 ms",proposed);
+  else label(d,big,32,232,paper,"Raise the limit from %d%% to %d%%?",limit,proposed);
+  label(d,small,34,297,paper,"Secure the base, use low driver torque and keep the hardware stop within reach.");
+  label(d,small,34,328,paper,"Actual torque depends on your base. F8 stops software output only.");
+  label(d,small,34,359,ice,quickRequest?"Single use. No force until you hold SPACE.":"This session only. Confirming sends no force.",limit);
+  label(d,body,34,424,gold,SDL_GetTicks()-warningAt<1000?"Read the warning first.":held||(GetAsyncKeyState(VK_SPACE)&0x8000)?"Release SPACE first.":"F10    I understand and accept the risk");
+  button(d,702,421,145,slate,SDLK_k,"K   Cancel");
+ }else if(options){
+  label(d,tag,34,201,ice,"ADVANCED     /     OUTPUT PAUSED");
+  label(d,body,34,236,paper,"Test method");
+  if(model==WT_KD3||model==WT_LINK)label(d,small,34,283,ice,"DirectInput X only for this wheel");
+  else for(int i=0;i<3;i++){
+   char b[64];snprintf(b,sizeof b,"%d    %s",i+1,methods[i]);
+   button(d,32+i*272,276,263,i==method?gold:slate,SDLK_1+i,b);
+  }
+  label(d,body,34,346,paper,"Test limit    %d%%",limit);
+  if(model!=WT_LINK){button(d,300,344,140,slate,SDLK_k,"K   Lower");button(d,450,344,140,slate,SDLK_l,"L   Raise");}
+  else label(d,small,298,350,ice,"Link stays at 2% for regular tests.");
+  label(d,small,34,401,muted,"Changes affect the lab only. Release SPACE before changing the limit.");
+  button(d,32,443,206,gold,SDLK_RETURN,"Enter   Back to test");
+  button(d,257,443,309,slate,SDLK_b,"B   Use this level for a pulse");
  }else{
- for(int i=0;i<3;i++){
-  if((model==WT_KD3||model==WT_LINK)&&i!=NATIVE)continue;
-  int left=(model==WT_KD3||model==WT_LINK)?34:34+i*260;
-  bar(dc,left,248,250,42,i==method?gold:RGB(34,40,79));
-  label(dc,body,left+15,255,i==method?ink:paper,"%d   %s",i+1,methods[i]);
+  int result=priorTest&&!active&&!pulseOnce;
+  int quick=stage==4&&!kind&&!active&&!pulseOnce&&!customPulse;
+  int phase=stage<4?0:result||failed?2:1;
+  const char *tabs[]={"01    Steering","02    Force test","03    Result"};
+  for(int i=0;i<3;i++){
+   int left=32+i*274;
+   label(d,tag,left+2,197,i==phase?gold:i<phase?mint:muted,"%s",tabs[i]);
+   bar(d,left,225,266,3,i==phase?gold:i<phase?mint:slate);
+  }
+  const char *turn[]={"Centre the wheel","Turn slightly left","Turn slightly right","Return to centre"};
+  const char *tip[]={"Keep the wheel straight and press Enter to begin.","Hold past -10% briefly. No need to turn to the stop.","Hold past +10% briefly. No need to turn to the stop.","Hold steady in the middle to finish the check."};
+  int ready=stage<4?confirm(stage,x):pose(kind,x);
+  int cooldown=stopAt&&SDL_GetTicks()-stopAt<750;
+  if(failed){
+   label(d,big,32,244,pink,"Test stopped");
+   label(d,small,34,304,paper,"%s",message);
+   label(d,small,34,352,ice,"Press S to save the details. Check the connection before retrying.");
+   button(d,32,431,198,gold,SDLK_r,"R   Check again");
+  }else if(result){
+   label(d,big,32,244,paper,observed<0?"Did you feel it?":observed?"Force felt":"No force felt");
+   label(d,small,34,302,ice,"%s    /    %d%%    /    %s    /    %s",kind?"Spring":"Pulse",testLimit,completed?"Completed":"Stopped early",played?"Driver reported playback":checked?"Driver idle":"Driver status unknown");
+   button(d,32,352,185,observed==1?mint:observed<0?gold:slate,SDLK_y,"Y   Felt it");
+   button(d,225,352,185,observed==0?gold:slate,SDLK_n,"N   No force");
+   if(observed>=0){
+    label(d,small,436,360,paper,"Answer recorded. Save once at the end.");
+    button(d,32,429,182,slate,kind?SDLK_p:SDLK_c,kind?"P   Try pulse":"C   Try spring");
+    button(d,225,429,147,slate,kind?SDLK_c:SDLK_p,kind?"C   Repeat":"P   New pulse");
+   }else label(d,small,34,431,muted,"Your answer records what you felt at the rim. It never changes the force.");
+  }else{
+   if(stage<4)label(d,big,32,244,paper,"%s",turn[stage]);
+   else if(quick)label(d,big,32,244,paper,"Choose a pulse");
+   else label(d,big,32,244,active?pink:paper,"%s    %d%%",active?"Testing":kind?"Centring spring":"Test pulse",active?testLimit:pulseCap());
+   if(stage<4)label(d,small,34,300,ice,"%s",tip[stage]);
+   else if(quick)label(d,small,34,300,ice,"One short vibration (160 ms). Choose a level to review the warning.");
+   else label(d,small,34,300,ice,"%s",active?"Release SPACE to stop.":kind?"Hold 5 to 28% off centre. Expect a gentle pull towards the middle.":"Hold the wheel steady in the centre. Expect a brief vibration.");
+   int left=40,len=668,mid=left+len/2;
+   bar(d,left,358,len,10,RGB(48,58,98));
+   if(stage==1||stage==2)bar(d,stage==1?mid-102:mid+34,358,68,10,mint);
+   else if(stage==4&&kind){bar(d,mid-93,358,78,10,mint);bar(d,mid+15,358,78,10,mint);}
+   else bar(d,mid-13,358,26,10,mint);
+   bar(d,mid,349,2,28,paper);
+   bar(d,mid+(int)(x*len*.5f)-5,345,10,36,gold);
+   label(d,body,738,345,ready?mint:gold,"%+.1f%%",x*100);
+   label(d,tag,40,385,muted,"LEFT");label(d,tag,345,385,muted,"CENTRE");label(d,tag,653,385,muted,"RIGHT");
+   if(stage<4){
+    button(d,32,430,245,ready?gold:slate,SDLK_RETURN,stage?"Enter   Confirm now":"Enter   Start check");
+    label(d,small,296,438,ready?mint:muted,"Position %d of 4    /    Motor off",stage+1);
+   }else if(quick){
+    button(d,32,430,216,gold,SDLK_g,"G   15% pulse");
+    button(d,260,430,216,slate,SDLK_t,"T   20% pulse");
+    button(d,631,430,216,slate,SDLK_c,"C   Try spring");
+   }else{
+    button(d,32,430,276,active?pink:ready&&!cooldown?gold:slate,0,active?"Release SPACE to stop":cooldown?"Please wait":!ready?"Move to the green zone":"Hold SPACE to test");
+    if(pulseOnce){
+     Uint32 elapsed=SDL_GetTicks()-warningAt;
+     label(d,small,329,438,gold,"Armed for %u s",elapsed>=10000?0:(10999-elapsed)/1000);
+     button(d,693,430,153,slate,SDLK_k,"K   Cancel");
+    }else if(!active){
+     button(d,323,430,202,slate,kind?SDLK_p:SDLK_c,kind?"P   Switch to pulse":"C   Switch to spring");
+     if(limit==2&&model!=WT_LINK)button(d,538,430,180,slate,SDLK_l,"L   Set 5%");
+    }
+   }
+  }
  }
- if(model==WT_KD3||model==WT_LINK)label(dc,small,305,256,ice,"DirectInput only    /    Steering X");
- label(dc,body,34,307,kind?ice:gold,"P   Pulse  /  160 ms");
- label(dc,body,290,307,kind?gold:ice,"C   Spring  /  550 ms");
- label(dc,body,573,307,pulseOnce||active?gold:ice,pulseOnce?"Once   20%%":active?"Active   %d%%":model==WT_LINK?"Base   2%%":"K / L   Limit   %d%%",active?testLimit:limit);
- label(dc,small,34,353,paper,"Hold SPACE for one test. Release to stop. Use low driver strength and close the game first.");
- label(dc,small,34,380,pink,"F8   Disable forces for this session. Stop immediately if the rim pulls away from centre.");
- }
- bar(dc,33,420,774,96,RGB(30,37,74));
- label(dc,body,45,430,cut?pink:gold,"%s",cut?"Output disabled for this session.":message);
- if(scanOnly)label(dc,small,45,465,ice,"Last button  %d       /       No motor test available here",lastButton);
- else label(dc,small,45,465,ice,"Peak command %.2f%%    /    Driver %s    /    Felt at rim %s",peak*.01,played?"reported playing":checked?"idle":"unknown",observed<0?"unmarked":observed?"yes":"no");
- if(!scanOnly)label(dc,small,45,490,paper,"Y   Felt it       N   No force       S   Save report       Esc   Quit");
- label(dc,small,34,538,ice,"%s",*saved?saved:"Reports contain test settings and results. No game files or personal paths.");
- if(!scanOnly)label(dc,small,34,564,canQuickPulse()?gold:paper,"T   One 20%% pulse after a verified low pulse   /   Driver status does not measure torque.");
- if(proposed){
-  bar(dc,20,228,800,308,ink);bar(dc,20,228,800,4,pink);
-  label(dc,body,40,250,gold,quickRequest?"One 20%% pulse  /  160 ms  /  Back to %d%% afterwards":"Raise force limit from %d%% to %d%%?",limit,proposed);
-  label(dc,body,40,291,pink,"Sudden wheel motion can cause injury.");
-  label(dc,small,40,337,paper,"Secure the wheel. Start with low driver torque. Keep the hardware stop within reach.");
-  label(dc,small,40,369,paper,"Actual torque depends on your base. F8 stops software output only.");
-  label(dc,small,40,401,paper,"For this session only. Confirming does not start the motor.");
-  label(dc,body,40,449,ice,SDL_GetTicks()-warningAt<1000?"Read the warning before confirming.":"F10   I accept the risk and want the higher limit");
-  label(dc,small,40,489,paper,"K   Cancel      /      Release SPACE before confirming.");
- }
- BitBlt(screen,0,0,840,602,dc,0,0,SRCCOPY);
+ bar(d,32,492,816,1,RGB(57,66,111));
+ if(!active&&!proposed&&!pulseOnce)button(d,32,504,169,!*saved&&(failed||observed>=0)?gold:slate,SDLK_s,"S   Save report");
+ if(*saved&&!proposed&&!pulseOnce&&!active)label(d,small,213,511,ice,"%s",saved);
+ else if(!active&&!proposed&&!pulseOnce)label(d,small,214,511,muted,"%s",scanOnly?"Input readings only":attempts?"One report covers this session.":"No game settings changed.");
+ if(connected&&!active&&!failed&&!proposed&&!pulseOnce&&!scanOnly&&!cut)
+  button(d,688,504,160,slate,SDLK_F2,options?"F2   Back":"F2   Advanced");
+ if(active||pulseOnce)label(d,body,34,508,pink,"Hold the rim firmly. Release SPACE to stop.");
+ bar(d,0,554,W,48,RGB(25,31,66));
+ label(d,tag,33,567,scanOnly?ice:pink,scanOnly?"SCAN ONLY":"F8   Stop FFB");
+ label(d,small,167,566,paper,"%s",scanOnly?"No motor tests in this mode.":"Secure base, low torque, hands on rim, hardware stop nearby.");
+ label(d,tag,766,567,muted,"Esc   Exit");
+}
+static void paint(void){
+ HDC screen=GetDC(hwnd),dc=CreateCompatibleDC(screen);
+ HBITMAP buffer=CreateCompatibleBitmap(screen,W,H);HGDIOBJ old=SelectObject(dc,buffer);
+ drawLab(dc,js!=NULL,position());
+ BitBlt(screen,0,0,W,H,dc,0,0,SRCCOPY);
  SelectObject(dc,old);DeleteObject(buffer);DeleteDC(dc);ReleaseDC(hwnd,screen);
 }
+
 static HFONT type(int pixels,int heavy){
  return CreateFontA(-pixels,0,0,0,heavy?900:500,heavy,0,0,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,"Segoe UI");
 }
@@ -417,34 +592,36 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE prior,LPSTR args,int show){
  int preview=!strcmp(args,"--check-ui")||!strcmp(args,"--check-scan");
  SDL_SetMainReady();
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_EVENTS|(preview?0:SDL_INIT_JOYSTICK|(scanOnly?0:SDL_INIT_HAPTIC))))return 2;
- window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 18",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,840,602,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
+ window=SDL_CreateWindow("OutRun 2 SP SDX  /  Wheel Test 19",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,W,H,preview?SDL_WINDOW_HIDDEN:SDL_WINDOW_SHOWN);
  SDL_SysWMinfo info;SDL_VERSION(&info.version);
  if(!window||!SDL_GetWindowWMInfo(window,&info))return 3;
  hwnd=info.info.win.window;
- title=type(44,1);body=type(21,1);small=type(17,0);
+ title=type(54,1);body=type(23,1);small=type(17,0);big=type(39,1);tag=type(16,1);
  if(!preview)choose(0);
  int quit=preview;Uint32 next=0;
  do{
   SDL_Event e;
-  if(!cut&&(GetAsyncKeyState(VK_F8)&0x8000)){cut=1;finish("F8");}
+  if(!cut&&(GetAsyncKeyState(VK_F8)&0x8000))key(SDLK_F8);
   while(SDL_PollEvent(&e)){
    if(e.type==SDL_QUIT||(e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)){quit=1;break;}
    if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_FOCUS_LOST){
-    held=0;if(active)finish("Focus lost.");resetLimit();note("Focus lost. Limit reset to 2%.");
+    held=tracking=0;if(active)finish("Focus lost.");resetLimit();note("Focus lost. Limit reset to 2%.");
    }
    if(scanOnly&&js&&e.type==SDL_JOYBUTTONDOWN&&e.jbutton.which==SDL_JoystickInstanceID(js))lastButton=1+e.jbutton.button;
    if(e.type==SDL_JOYDEVICEREMOVED||e.type==SDL_JOYDEVICEADDED){
-    if(active)finish("Device change.");resetLimit();held=0;stage=0;note("Device change. Repeat the X checks.");
+    if(active)finish("Device change.");resetLimit();held=stage=tracking=options=priorTest=failed=0;observed=-1;note("Device change. Repeat the X checks.");
     if(js&&!(scanOnly?SDL_JoystickGetAttached(js):uniqueWheel())){SDL_JoystickClose(js);js=NULL;model=stage=0;note("Device change. Press R to scan.");}
+    else if(!js&&!cut&&e.type==SDL_JOYDEVICEADDED)choose(0);
    }
    if(e.type==SDL_KEYUP&&e.key.keysym.sym==SDLK_SPACE){held=0;if(active)finish("Stopped.");}
+   if(!preview&&e.type==SDL_MOUSEBUTTONUP&&e.button.button==SDL_BUTTON_LEFT)click(e.button.x,e.button.y);
    if(!preview&&e.type==SDL_KEYDOWN&&!e.key.repeat)key(e.key.keysym.sym);
   }
-  if(!quit){if(scanOnly)sampleInputs();else{expirePulse();step();}}
+  if(!quit){if(scanOnly)sampleInputs();else{guide(SDL_GetTicks());expirePulse();step();}}
   if(preview||(Sint32)(SDL_GetTicks()-next)>=0){paint();next=SDL_GetTicks()+33;}
   SDL_Delay(active?1:7);
  }while(!quit);
  finish("Closed.");if(js)SDL_JoystickClose(js);
- DeleteObject(title);DeleteObject(body);DeleteObject(small);
+ DeleteObject(title);DeleteObject(body);DeleteObject(small);DeleteObject(tag);DeleteObject(big);
  SDL_DestroyWindow(window);SDL_Quit();return 0;
 }

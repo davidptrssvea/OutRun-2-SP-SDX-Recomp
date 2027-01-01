@@ -1407,7 +1407,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX Wheel Test 18 / 0.8.0-rc5-wheel18 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
+    fprintf(stderr,"[wheel] SDX Wheel Test 19 / 0.8.0-rc5-wheel19 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
     for(int i=0;i<SDL_NumJoysticks();i++)if(wtModel(i)==WT_LINK){
         if(!SDL_WasInit(SDL_INIT_HAPTIC))SDL_InitSubSystem(SDL_INIT_HAPTIC);
         break;
@@ -3333,9 +3333,9 @@ static void frame_gl(void *arg)
                 if(w->model<=WT_GENERIC||w->model==WT_LINK)w->restoreChecked=1;
                 else if(wtRaiseOK(slot)){
                     int saved=wtReadRace(w->model);
-                    if(saved>wtRaceCap(w)){wtStartupPrompt=1;g_pause_requested=1;}
+                    if(saved>30&&saved>wtRaceCap(w)&&!wtHighAccepted(w)){wtStartupPrompt=1;g_pause_requested=1;}
                     else{
-                        if(saved>=0&&saved<wtRaceCap(w)){wheelStop();SDL_LockJoysticks();wtChangeRaceCap(w,saved);SDL_UnlockJoysticks();}
+                        if(saved>=0&&saved!=wtRaceCap(w)){wheelStop();SDL_LockJoysticks();wtChangeRaceCap(w,saved);SDL_UnlockJoysticks();}
                         w->restoreChecked=1;
                     }
                 }

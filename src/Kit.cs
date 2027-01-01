@@ -16,7 +16,7 @@ using System.Drawing.Drawing2D;
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 static class Kit {
- internal const string Version="0.8.0-rc5-wheel18";
+ internal const string Version="0.8.0-rc5-wheel19";
  internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),

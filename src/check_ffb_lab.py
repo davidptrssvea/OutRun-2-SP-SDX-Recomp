@@ -6,6 +6,7 @@ src=(root/'ffb_lab.c').read_text(encoding="utf-8")
 gcc=Path(os.environ['SDX_GCC'])
 mock=r"""
 static Uint32 tick;
+static int readFault;
 static int focus=1,pressed=1,attached=1,calls,stopped,failure,rawX;
 static int send(float torque){
  assert(active&&focus&&attached&&held&&pressed&&!cut&&fabsf(torque)<=testLimit*.01f+.000001f);
@@ -14,6 +15,7 @@ static int send(float torque){
 #define GetForegroundWindow() (focus?hwnd:NULL)
 #define IsIconic(x) 0
 #define GetAsyncKeyState(x) ((x)==VK_SPACE&&pressed?0x8000:0)
+#define SDL_JoystickUpdate() ((void)0)
 #define SDL_NumJoysticks() 1
 #define SDL_JoystickGetDeviceVendor(i) vid
 #define SDL_JoystickGetDeviceProduct(i) pid
@@ -24,7 +26,7 @@ static int send(float torque){
 #define SDL_JoystickGetAxis(j,i) rawX
 #define wtCanForce(i) 1
 #define SDL_GetTicks() tick
-#define wtDIAxis(n,r) (*(r)=rawX,1)
+#define wtDIAxis(n,r) (*(r)=rawX+(readFault==2?5000:0),readFault!=1)
 #define wtDIWrite(n,t,l,now) (assert((l)==testLimit),native.running=1,native.lastStatus=1,send(t))
 #define wtDIStop(n) (stopped++,1)
 #define wtDIRelease(n) memset(n,0,sizeof *n)
@@ -53,7 +55,7 @@ int main(void){
  vid=0x44f;pid=0xb66e;model=300;
  for(int m=0;m<3;m++)for(int k=0;k<2;k++)for(int l=2;l<=30;l=l==2?5:l+5)
  for(int reason=0;reason<=6;reason++){
-  stage=active=cut=held=calls=stopped=failure=rawX=stopAt=0;pressed=focus=attached=1;
+  stage=active=cut=held=calls=stopped=failure=rawX=stopAt=failed=priorTest=0;customPulse=1;pressed=focus=attached=1;
   tick=0xffffff00u;limit=l;kind=k;
   key(SDLK_1+m);assert(method==m&&!calls);
   key(SDLK_SPACE);assert(!active&&!calls);
@@ -75,7 +77,7 @@ int main(void){
   assert(calls==(reason==0?(k?54:15):reason==5?2:1));
   assert(testLimit==l&&peak<=testLimit*100);
  }
- stage=4;held=pressed=cut=active=calls=0;focus=attached=1;resetLimit();
+ stage=4;held=pressed=cut=active=calls=failed=priorTest=0;focus=attached=1;resetLimit();
  key(SDLK_l);assert(limit==5);key(SDLK_l);assert(proposed==10);
  key(SDLK_F10);assert(limit==5);key(SDLK_k);assert(!proposed&&limit==5);
  key(SDLK_l);tick+=1001;pressed=1;key(SDLK_F10);assert(limit==5&&!calls);pressed=0;key(SDLK_k);
@@ -95,34 +97,61 @@ int main(void){
  method=X_AXIS;assert(!connectOutput());method=NATIVE;limit=5;assert(!connectOutput());
  limit=2;assert(connectOutput());finish("done");
  puts("PASS Link requires native X and base limit 2%");
- for(int reason=0;reason<9;reason++){
-  resetLimit();kind=cut=pressed=held=active=stopAt=rawX=calls=failure=0;
-  stage=4;attached=focus=1;vid=0x16d0;pid=0x0d66;
-  key(SDLK_t);assert(!proposed&&!pulseOnce);
-  pressed=1;key(SDLK_SPACE);assert(active&&testLimit==2);
-  for(int j=0;j<16;j++){tick+=10;step();}
-  assert(!active&&lowPulseOK&&peak<=200);
-  pressed=held=0;key(SDLK_t);assert(!proposed);
-  key(SDLK_y);key(SDLK_t);assert(proposed==20&&quickRequest);
-  int before=calls;
+ resetLimit();kind=cut=pressed=held=active=stopAt=rawX=calls=failure=stage=tracking=0;
+ tick=50000;key(SDLK_g);assert(!proposed);key(SDLK_RETURN);
+ assert(stage==1&&!calls);
+ for(int j=1;j<=3;j++){
+  rawX=j==1?-5500:j==2?5500:0;
+  for(int n=0;n<7;n++){tick+=40;guide(tick);}
+  assert(stage==j&&!active);
+  focus=0;guide(tick);focus=1;
+  for(int n=0;n<8;n++){tick+=40;guide(tick);}
+  assert(stage==j+1&&!active&&!calls);
+ }
+ assert(defaultMethod(WT_R3)==NATIVE&&defaultMethod(WT_KD3)==NATIVE&&defaultMethod(WT_LINK)==NATIVE&&defaultMethod(300)==X_AXIS);
+ key(SDLK_F2);key(SDLK_g);assert(options&&!proposed);key(SDLK_b);assert(!options&&customPulse);
+ key(SDLK_p);assert(!customPulse);
+ puts("PASS Guided steering: stable samples, focus reset, device defaults, advanced opt-in");
+ int devices[]={WT_LINK,WT_KD3,WT_R3,300,300,300};
+ for(int dev=0;dev<6;dev++)for(int target=15;target<=20;target+=5)for(int reason=0;reason<11;reason++){
+  resetLimit();kind=cut=pressed=held=active=stopAt=rawX=calls=failure=priorTest=failed=0;
+  stage=4;attached=focus=1;model=devices[dev];method=dev>=3?dev-3:defaultMethod(model);
+  vid=dev==0?0x16d0:dev==1?0x10f5:dev==2?0x346e:0x44f;
+  pid=dev==0?0x0d66:dev==1?0x7130:dev==2?5:0xb66e;
+  pressed=1;key(SDLK_SPACE);assert(!active&&!calls&&!held);
+  key(SDLK_t);assert(!proposed);pressed=0;
+  key(target==15?SDLK_g:SDLK_t);assert(proposed==target&&quickRequest);
   key(SDLK_F10);assert(!pulseOnce);
   tick+=1001;
   if(reason==1){key(SDLK_k);assert(!proposed&&!pulseOnce);continue;}
   if(reason==2){pressed=1;key(SDLK_F10);assert(!pulseOnce);continue;}
-  key(SDLK_F10);assert(pulseOnce&&limit==2&&!active&&calls==before);
+  if(reason==9){attached=0;key(SDLK_F10);assert(!pulseOnce);continue;}
+  if(reason==10){proposed=30;key(SDLK_F10);assert(!pulseOnce);continue;}
+  key(SDLK_F10);assert(pulseOnce==target&&limit==2&&!active&&!calls);
   if(reason==3){tick+=10000;expirePulse();assert(!pulseOnce);continue;}
   if(reason==4){key(SDLK_c);assert(!pulseOnce&&!kind);continue;}
-  if(reason==5){resetLimit();assert(!pulseOnce&&!lowPulseOK);continue;}
-  pressed=1;key(SDLK_SPACE);assert(active&&testLimit==20&&!pulseOnce);
-  tick+=10;step();assert(peak==2000);
+  if(reason==5){resetLimit();assert(!pulseOnce);continue;}
+  pressed=1;key(SDLK_SPACE);assert(active&&testLimit==target&&!pulseOnce);
+  tick+=10;step();assert(peak==target*100);
   if(reason==6)focus=0;
   if(reason==7)key(SDLK_F8);
   if(reason==8)pressed=0;
   for(int j=0;j<20;j++){tick+=10;step();}
-  assert(!active&&!lowPulseOK&&limit==2&&!pulseOnce&&peak<=2000);
-  assert(calls-before==(reason==0?15:1));
+  assert(!active&&limit==2&&!pulseOnce&&peak<=target*100);
+  assert(calls==(reason==0?15:1));
+  tick+=1200;held=0;pressed=focus=1;key(SDLK_SPACE);assert(!active);
  }
- puts("PASS Link 20 percent one-shot, confirmation, expiry, cancellation and reset");
+ puts("PASS 132 quick-pulse cases: 15/20 percent, interlocks, expiry, cancel, release, cutoff and no replay");
+ for(int fault=1;fault<=3;fault++){
+  resetLimit();kind=cut=pressed=held=active=stopAt=rawX=calls=failure=priorTest=failed=0;
+  stage=4;attached=focus=1;model=300;method=NATIVE;
+  key(SDLK_g);tick+=1001;key(SDLK_F10);pressed=1;key(SDLK_SPACE);assert(active);
+  readFault=fault;failure=fault==3;tick+=10;step();
+  assert(failed&&!active&&calls==(fault==3)&&peak==0&&!pulseOnce);
+  assert(strstr(message,fault==1?"could not read":fault==2?"readings differ":"rejected"));
+  key(SDLK_t);assert(!proposed);
+ }
+ puts("PASS Distinct DirectInput errors: read, axis mismatch, effect write");
  puts("PASS FFB Lab: 294 scenarios, 3 backends, 2 tests, 7 limits, release, focus, unplug, F8, failed write, timer gap and wrap");
  return 0;
 }

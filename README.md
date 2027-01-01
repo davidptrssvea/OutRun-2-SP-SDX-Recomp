@@ -2,14 +2,16 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 18
+## Wheel Test 19
 
 **One force feedback menu.** With a wheel active, open **Pause → Force feedback**. Choose **Original** for the cabinet's own steering and impacts or **Enhanced** for steering that responds to grip, cornering and the road. Apply settings to save your choice. Older Combined profiles open in Enhanced. The game handles the hardware interface automatically, keeping compatible saved tuning.
 
 * **MOZA R3 and Simucube Link.** Direct Drive now checks the exact axis layout. For an eligible X/Y pair it verifies a single zero-force X effect before downloading it. The lab records each actuator and the DirectInput failure or Ready line. These two devices still need physical testing.
-* **One 20% pulse.** Close the game and use FFB Lab. Start at 2% with low base torque, a secured wheel and the hardware stop within reach. Only after a completed low pulse with driver playback, press **T** and read the warning. Link also requires a felt pulse marked Y. Release Space, confirm with **F10**, then hold **Space** once within ten seconds. Release to stop. K cancels. No change to your race setting. See [the full lab instructions](FFB-LAB.txt).
+* **Guided FFB Lab.** Close the game, secure the wheel, keep driver torque low and have the hardware stop within reach. Press Enter at centre and follow the steering guide. Choose **G** for one 15% pulse or **T** for 20%. Read the warning, release Space and wait one second. **F10** arms the pulse. Hold **Space** once within ten seconds. Release to stop. K cancels. **F2 → B** offers a lower custom pulse. Mark **Y** or **N** and save one report at the end with **S**. [Lab instructions](FFB-LAB.txt)
+* **Race strength.** Adjust in 5-point steps. Confirm once above 30% for the connected wheel and profile per session. The confirmation unlocks adjustments up to 100% on eligible wheels. The game asks again after a restart or reconnection. Simucube Link retains its 5% race cap.
 * **Reports.** Press **S** in FFB Lab after a failed or successful attempt. Share the reviewed **FFB-report-NNN.txt**. The input-only scan produces **FFB-input-NNN.txt**. The previous play session is kept in **Local/runtime.previous.log**, or **versus-p1.previous.log** and **versus-p2.previous.log** for split screen. Check for personal paths before sharing.
-* **Selection and graphics.** Enhanced and Direct Drive use a light spring during selection if cabinet centring is absent. The arcade random number range restores tyre smoke on the starting grid.
+* **Car selection and restarts.** Pending reads get additional processing during car previews and race restarts. Enhanced adds gentle menu centring for the MOZA R3. DirectInput waits for matching steering samples before resuming output.
+* **Starting grid.** The shadow pass now runs before tyre smoke. Please compare a standing start with shadows on and off.
 
 ### Turtle Beach VelocityOne Race KD3
 
@@ -32,20 +34,20 @@ A standalone bench test on one KD3 distinguished corner load, kerb vibration and
 
 ### Your wheel remembers your preferred Race strength
 
-The game remembers your last confirmed racing limit for each wheel and launcher slot (1, 2 or 3). Newly enabled profiles start at 5%. On the next start or after reconnecting the wheel, the game asks before restoring a higher preference. The default keeps the lower limit. Wait at least a second, highlight **Accept risk and restore strength** and confirm with Enter or A only when ready. Esc or B declines. You can ask again by pressing Enter or A on **Race strength**. Lower settings, including a race mute, take effect without raising force. A normal pause keeps the confirmed limit.
+The game remembers your last racing limit for each wheel and launcher slot (1, 2 or 3). Newly enabled profiles start at 5%. On the next start or after reconnecting the wheel, the game asks before restoring a preference above 30%. The default keeps the lower limit. Wait at least a second, highlight **Accept risk and restore strength** and confirm with Enter or A only when ready. Esc or B declines. You can ask again by pressing Enter or A on **Race strength**. Lower settings, including a race mute, take effect without raising force. A normal pause keeps the confirmed limit.
 
-**MOZA R12** owners can try **Pause > Force feedback > Spike / MOZA R12 > Apply settings**. Thanks to Spike788 for sharing his setup. It loads Enhanced, 180 degrees, Sport centring, 100% steering, 70% vibration, 200% boost, Strong tyre feel, Linear DD, Strong damping and Medium soft lock. The three mix controls are at 100%. Match the rotation in Pit House. The game asks separately before raising the racing limit to 70%. You can keep it low. The preset uses the regular game-wide mix settings. Pedal calibration, buttons and driver settings are unchanged. Only the preferred race limit is specific to the wheel and slot.
+**MOZA R12** owners can try **Pause > Force feedback > Spike / MOZA R12 > Apply settings**. Thanks to Spike788 for sharing his setup. It loads Enhanced, 180 degrees, Sport centring, 100% steering, 70% vibration, 200% boost, Strong tyre feel, Linear DD, Strong damping and Medium soft lock. The three mix controls are at 100%. Match the rotation in Pit House. The 70% preset uses the same once-per-session confirmation above 30%. You can keep it low. The preset uses the regular game-wide mix settings. Pedal calibration, buttons and driver settings are unchanged. Only the preferred race limit is specific to the wheel and slot.
 
 **Handling** now builds tyre load earlier in shallow bends and reduces the spring and centre offset in long slides. Car selection uses cabinet feedback when available or a steady spring. Thanks to @antonioneves69 for [PR #19](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/pull/19). Enhanced and Direct Drive add directional car and wall contact. Sustained scraping counts as one hit. Enhanced eases peaks near full lock.
 
 ### One installation, one corner test
 
-1. Download **SDX-Portable-win64-0.8.0-rc5-wheel18.zip**. Skip the other files for driving. Keep your standard installation separate.
-2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-Wheel-18 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-Wheel-18 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
+1. Download **SDX-Portable-win64-0.8.0-rc5-wheel19.zip**. Skip the other files for driving. Keep your standard installation separate.
+2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-Wheel-19 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-Wheel-19 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
 3. Secure the wheel, use low driver torque and keep the hardware stop within reach. Run **Start.exe**, press **W** and check steering and both pedals with game forces off. Follow calibration with Enter. On the preview screen use **F** to enable game FFB at **5%**, then **Enter** to save. On Fanatec CSL DD check the steering bar, switch with **Tab** if needed, and save once even with an existing profile.
 4. Start Single Player. Open **Pause → Force feedback** and choose **Enhanced**. Leave the mix at 100% and choose **Apply settings**.
 5. Drive a familiar bend, then try **Tyre feel → Medium** at the same speed. Stop if the wheel pulls the wrong way.
-6. **Optional comparison** — only with comfortable, predictable steering, keep the same mix and repeat that bend at the same speed with **Race strength** one step higher. Right opens the warning. Read it, wait at least a second, choose the second option and confirm with Enter or A. Left lowers the limit. Report both percentages, corner weight, return to centre and any lost detail. Stop for unexpected pull or oscillation. **F8 cuts game forces.** A high number is never a goal.
+6. **Optional comparison** — only with comfortable, predictable steering, keep the same mix and repeat that bend at the same speed with **Race strength** one step higher. Right adds five points. At the first warning above 30%, read it, wait a second and choose the second option with Enter or A only if ready. Left lowers the limit. Report both percentages, corner weight, return to centre and any lost detail. Stop for unexpected pull or oscillation. **F8 cuts game forces.** A high number is never a goal.
 
 **From the previous test** — Thanks to @antonioneves69 for [PR #18](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/pull/18). Tyre feel can now load on ordinary road, the sand cue releases on return to asphalt, and the CSL DD wheel and peripheral entries can be distinguished. Pad rumble also uses the wall contact flag. Corner resistance above 100% engages earlier on shallow bends. Original uses arcade forces and bypasses Tyre feel.
 
@@ -53,7 +55,7 @@ The game remembers your last confirmed racing limit for each wheel and launcher 
 
 **W** opens calibration in the launcher. **F** toggles game forces on or off. Press **Enter** to save. Keep base torque low and the hardware stop within reach. Use **F8** to cut game forces for this session.
 
-* **Race strength** sets the session ceiling in 5-point steps. Zero mutes racing forces. The startup setting still applies outside races. Every increase needs a separate warning confirmation. The local preference files are stored as `Local/Wheel-<GUID>.race1` through .race3 and excluded from shared profiles.
+* **Race strength** sets the session ceiling in 5-point steps. Zero mutes racing forces. The startup setting still applies outside races. Confirm once above 30% per session on the same wheel and profile. The local preference files are stored as `Local/Wheel-<GUID>.race1` through .race3 and excluded from shared profiles.
 * **Centring**, **Corner resistance** and **Road effects** adjust the mix from 0 to 200% in 10-point steps. At 100% each uses the original mix. The steering spring blends from centring to corner load with steering angle and speed. Road effects scale surface cues separately from collision strength. With Original selected, the board's road pages supply the cues. Apply saves the mix. Reset mix restores all three to 100%.
 * **Tyre feel** is available in Enhanced only. Try Light or Medium first. Switching to Original preserves your tyre setting. Restart when prompted to initialise the arcade board.
 * Choose **Apply settings** to save the mode and mix. **Esc** discards pending edits. Race strength saves independently. For a diagnostic pulse use **FFB Lab** with the game closed.
@@ -69,28 +71,28 @@ The game remembers your last confirmed racing limit for each wheel and launcher 
 
 **Safety.** Strong forces can cause injury. Secure the base and wheel, start with low driver torque and keep the hardware stop within reach. F8 cuts the game's commands only. Stop immediately for unexpected motion, lost output or driver errors. Percentages refer to requested output. Physical torque varies by device.
 
-**Compare two limits.** Under **Force feedback**, highlight **Race strength**. Right requests five more percentage points. Read the warning, wait at least a second, choose **I accept the risk. Raise limit** and press Enter or A. Left reduces strength immediately. A supported wheel can request up to 100% of the command range. Full output can be violent. Use the lowest comfortable setting. Restarting or reopening the wheel requires confirmation to restore a higher limit. A disabled launcher profile stays disabled. Simucube Link keeps its 5% restriction.
+**Compare two limits.** Under **Force feedback**, highlight **Race strength**. Right adds five percentage points. The first time you exceed 30%, read the warning, wait at least a second, choose **I accept the risk. Raise limit** and press Enter or A. Left reduces strength immediately. A supported wheel can request up to 100% of the command range. Full output can be violent. Use the lowest comfortable setting. Restarting or reopening the wheel requires confirmation to restore a limit above 30%. A disabled launcher profile stays disabled. Simucube Link keeps its 5% restriction.
 
 **Feedback wanted.** Keep the driver, rotation, method, boost and car unchanged. Compare steering weight in the same bend, centring on exit and vibration at the verge. Report both limits, the wheel model, method and what changed after a pause. The limit scales the whole force mix, including lighter effects. It cannot restore a missing effect or a failed device connection. Share only relevant wheel lines with private paths removed.
 
-**Standalone lab.** L requests a higher command limit after steering verification. Above 5%, release Space and confirm each step with F10 after reading the warning. K lowers or cancels. Maximum 30% on eligible devices. See [FFB-LAB.txt](FFB-LAB.txt).
+**Standalone lab, advanced settings (F2).** L requests a higher command limit after steering verification. Above 5%, release Space and confirm each step with F10 after reading the warning. K lowers or cancels. Maximum 30% on eligible devices. See [FFB-LAB.txt](FFB-LAB.txt).
 
 ### Sveakungen Arcade
 
 Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
 
-**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-Wheel-18/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-Wheel-19/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
 
 ## Standalone FFB Lab
 
-**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc5-wheel18.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength and the 2% command limit. Close the game first.
+**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc5-wheel19.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
 
 ### First checks
 
 - **Scan-Inputs.cmd** starts the lab in input-only mode. Tab selects a device, including an unknown USB controller. Move one control at a time, then press S for an input report. This mode does not start the haptic subsystem or send forces. No automatic uploads.
 - **Turtle Beach KD3** uses the [native USB ID 10f5:7130](https://lkml.iu.edu/2612.1/09266.html). A matching product name alone allows calibration only. Check the ID in Windows before any motor test. Follow [Turtle Beach setup](https://support.turtlebeach.com/s/article/velocityone-race-kd3-setup-firmware-update?co=en_US&language=en_US) and keep K: DRIVE STOP accessible.
-- **MOZA R3** starts on Enhanced if no method has been saved. Keep the same low limit for comparison. Check centring in a gentle bend separately from road vibration. For a DirectInput check, close the game and run FFB Lab on method 3 at 2%. A second actuator is accepted only with the verified X/Y layout and single-axis readback. Save the report with S. Increasing the limit cannot resolve a failed device check.
-- **Simucube 3 via Link** is experimental. Use W then Tab to select the steering device. A Link hub (16d0:0d66) can carry accessories. Its ID alone cannot enable forces. Output requires an unambiguous haptic device, calibrated X steering and one verified DirectInput X actuator. Use [Safe mode](https://docs.simucube.com/Simucube3/Software/Setup.html) and low torque. The lab uses method 3 at 2% with an optional single pulse as described above. In-game output is off or capped at 5%. If unavailable, save the force report with S and stop there.
+- **MOZA R3** starts on Enhanced if no method has been saved. Keep the same low limit for comparison. Check centring in a gentle bend separately from road vibration. For a DirectInput check, close the game and run FFB Lab. The R3 defaults to method 3. A second actuator is accepted only with the verified X/Y layout and single-axis readback. Save the report with S. Increasing the limit cannot resolve a failed device check.
+- **Simucube 3 via Link** is experimental. Use W then Tab to select the steering device. A Link hub (16d0:0d66) can carry accessories. Its ID alone cannot enable forces. Output requires an unambiguous haptic device, calibrated X steering and one verified DirectInput X actuator. Use [Safe mode](https://docs.simucube.com/Simucube3/Software/Setup.html) and low torque. The lab uses method 3 with a 2% spring and separate single pulses. In-game output is off or capped at 5%. If unavailable, save the force report with S and stop there.
 - **Separate button box**. After calibrating, X cycles USB devices and Off, clearing the box bindings in the draft. V binds the selected box. B still binds the wheel. Both can run the same nine actions. Use arrows to choose an action, Enter to clear it and Esc to finish binding. Press Enter in the preview to save. The box is local to the profile and excluded from shared files. It does not occupy a second player slot. Profiles with a box use format 7. Keep a separate copy for older builds.
 
 These changes were tested with simulated devices. Physical feedback still needs confirmation. Keep hardware stops within reach. F8 stops game commands only.
@@ -106,7 +108,7 @@ Keep driver strength low. With the wheel calibrated, use Enhanced, the same driv
 1. **Race start** stops previous commands but retains the verified connection when the same wheel and method are in use. The first valid frame ramps up from zero. A cutoff stays latched.
 2. **Compare force methods** on the same wheel without game files. Select **2** for SDL Cartesian X, **1** for SDL steering or **3** for native DirectInput. Use the same pulse or spring, rim position and limit. Press **Y** or **N** after each test and **S** to save your report.
 3. **Menu recovery** keeps the wheel open during pause. Check for **binding retained** and the **first 1500 ms** status line. If a new SDL connection is needed and the first attempt fails, one input poll and a single retry are allowed on the same verified device. F8 and failed stops block output. The driver can report playback even if you feel nothing.
-4. **FFB Lab** is a standalone x64 executable with static SDL2. It requires a recognised USB ID, distinct device and verified X movement. The game still uses the normal launcher calibration. The lab starts at 2% and never runs a test automatically.
+4. **FFB Lab** is a standalone x64 executable with static SDL2. It requires a recognised USB ID, distinct device and verified X movement. The game still uses the normal launcher calibration. The lab starts with an input check and never runs a force test automatically.
 5. **Wheel direction** uses an explicit X vector on recognised Thrustmaster T300, T248, T150 and TMX USB modes and MOZA R3 (346e:0005) with a single force axis. The R12 profile is unchanged. For comparison see [Driveclub notes on the MOZA R3](https://github.com/OverkillLabs3/driveclub-recomp/blob/main/src/runtime_logiwheel.inc). The game logs any fallback to the steering selector. The lab keeps both methods separate.
 6. **Countdown audio** lowers the crowd by about 18 dB and holds both road channels at zero on the stationary grid. They fade back in as the car rolls. Later stops retain normal levels. Please report any remaining noise at the number 2, especially with the accelerator released.
 
@@ -130,7 +132,7 @@ The second binding, **Enter / A (View in race)**, confirms menu selections. Unas
 
 This experimental build includes the RC5 Fix 3 input monitor, calibration and offline setup. It adds a way to feel corner entry and the transition to a slide through the steering spring. It estimates grip from steering, speed and the car's slide angle. The arcade game does not supply individual tyre loads here.
 
-1. Extract **SDX-Portable-win64-0.8.0-rc5-wheel18.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
+1. Extract **SDX-Portable-win64-0.8.0-rc5-wheel19.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
 2. Under **Pause → Force feedback** choose **Enhanced**, adjust **Tyre feel**, then choose **Apply settings**.
 3. Drive the same bend with **Off** and **Medium** at similar speed. Keep the car, force limit, boost, centring strength and method the same. Compare how the wheel loads up when turning in, how the resistance changes as the car slides and how it settles when you straighten out.
 
@@ -192,7 +194,7 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 
 If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical RS50, R12 and CRP disconnected.
 
-Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 18. Keep private paths, full logs, game files and `Local` off GitHub.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 19. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 

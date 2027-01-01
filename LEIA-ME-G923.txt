@@ -1,14 +1,14 @@
-OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 18
+OUTRUN 2 SP SDX    /    TESTE DE VOLANTE 19
 Logitech G923 • G920 • G29    /    Windows x64
 
 Extraia o ZIP Portable em uma pasta nova. Abra Setup.cmd, selecione
 os arquivos extraídos do SDX 1.003 e escolha Build & install.
 Abra Start.exe e pressione W. Confira o volante e os pedais sem força.
 Na prévia, F ativa o FFB em 5% ou desativa os efeitos. Enter salva.
-Confira Wheel Test 18 em Local/runtime.log. No menu de pausa, abra
+Confira Wheel Test 19 em Local/runtime.log. No menu de pausa, abra
 Force feedback, escolha Enhanced, Tyre feel em Medium e Apply settings.
 Race strength fica salvo para cada volante e perfil. Ao iniciar ou
-reconectar o volante, confirme para restaurar uma força maior. Espere
+reconectar o volante, confirme uma vez acima de 30%. Espere
 um segundo e escolha a segunda opção com Enter ou A. Esc mantém
 o limite baixo. O ângulo permanece separado.
 Mantenha a parada de emergência acessível. F8 corta a força do jogo.

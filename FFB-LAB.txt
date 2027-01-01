@@ -1,80 +1,48 @@
-SDX   /   WHEEL TEST 18                                  FFB LAB
+SDX   /   WHEEL TEST 19                                  FFB LAB
 
-Windows x64. No game files, previous setup or SDL download required.
-Extract the folder first. Run FFB-Lab.exe. The tool does not read or
-change your game's wheel setup. Use the same PC mode and rotation in
-each test. Close the game and other wheel tools before testing.
-
-FIRST SCAN
-
-Start Scan-Inputs.cmd for an input-only check. Choose the USB device
-with Tab, turn slightly, press each pedal separately and press S to save
-axis ranges to FFB-input-NNN.txt. No motor test is available in this mode. Close it with Esc.
-For KD3, check for 10f5:7130. Keep K: DRIVE STOP within reach.
-Use method 3 only. KD3 starts at 2% and verifies steering X on the
-two-actuator interface. Methods 1 and 2 are unavailable on this model.
-If X does not move left and right as instructed, exit with Esc.
-Simucube Link requires Safe mode, low torque and a verified X actuator.
-Link uses method 3 only. Its base limit and spring stay at 2%.
-Stop if checks fail. Press S in FFB Lab for the DirectInput details.
+Windows x64. Extract the ZIP and open FFB-Lab.exe. No game required.
+Close the game and other wheel tools. The lab never changes game settings.
 
 BEFORE YOU START
+Secure the wheel, set low torque in the driver and keep a hardware stop
+within reach. Hold the rim firmly. Sudden motion can cause injury. Stop
+for unexpected movement. Release SPACE to stop early. F8 disables lab
+output until you quit. Driver effects may operate independently.
+Percentages are command limits. Actual torque depends on your base.
 
-Secure the base and use low driver strength. Keep hands on the rim
-and a hardware stop within reach. Do not test if the wheel is already
-moving by itself. Release SPACE to stop. F8 disables output until you
-close the lab. Stop immediately for unexpected motion or direction.
-The software cap limits commands. Actual torque depends on the base.
+1   STEERING
+    Check the model. Tab changes device and R rescans. Centre the wheel,
+    press Enter, then hold briefly at each position shown on screen.
+    Turn slightly left past -10%, right past +10%, then back to centre.
+    No force is sent during this check. Stop if X moves the wrong way.
 
-1   Check the model. Tab selects a different supported wheel. R scans
-    again. Pedals, unknown USB IDs, duplicate bases and ambiguous axes
-    cannot be used for output. No automatic force or full rotation sweep.
+2   FORCE TEST
+    G selects one 15% pulse. T selects one 20% pulse. For a lower
+    command choose F2 then B to use the 2% starting level instead.
+    Release SPACE and read the warning for the selected quick pulse.
+    After one second, F10 arms it for 10 seconds. K cancels.
+    Keep the rim centred. Hold SPACE to send one 160 ms vibration.
+    The quick pulse cannot repeat or change the spring setting.
 
-2   Press Enter at centre, left beyond -10%, right beyond +10%, then
-    centre. Do not turn to the physical stops. The X reading must go
-    negative to the left and positive to the right. If it does not,
-    stop and report the model, PC mode and axis behaviour.
+3   RESULT
+    Y means you felt it. N means you did not. Driver playback alone
+    cannot confirm motion. P returns to pulse selection. Wait at least
+    a second between tests. If the test fails, stop and save the report.
+    Press S once at the end, before closing. Review FFB-report-NNN.txt
+    next to the EXE before sharing. Nothing is uploaded automatically.
+    The report includes previous attempts in this session. Very long
+    sessions may omit the oldest entries. Esc quits.
 
-3   Begin at 2%. For the T300RS try 2 first (SDL Cartesian X). Compare
-    with 1 (SDL steering) and 3 (native DirectInput X). Use the same
-    strength for each test. L raises the limit to 5%. K lowers it.
-    After the steering checks, L requests another 5 percentage points
-    at a time, up to 30% on eligible devices. Each step above 5% needs
-    explicit consent. Release SPACE, read the warning, wait at least
-    one second and press F10 to accept or K to cancel. A new press of
-    SPACE is required to send force. Focus loss or a change of device
-    resets the limit to 2%. Link does not support K/L adjustment.
-
-    OPTIONAL SINGLE PULSE AT 20%
-    Complete a 2% or 5% pulse on the same wheel and method, with
-    driver playback reported. On Link use 2%, and only continue if
-    you felt it and marked Y. Keep the driver's torque low.
-    If output is unavailable, stop and save the report instead.
-    Release SPACE. Press T, read the warning, wait at least one
-    second, then F10. K cancels. Hold SPACE once within 10 seconds.
-    Release to stop early. The 160 ms pulse uses a 20% command cap.
-    The base limit is restored afterwards. No game settings change.
-
-    Sudden wheel motion can cause injury. Secure the base, keep driver
-    torque low and keep the hardware stop within reach. F8 stops this
-    tool's commands only. Stop if a test fails or the direction is
-    wrong. Higher limits cannot fix a failed connection.
-
-4   P selects a 160 ms pulse. Centre the rim and hold SPACE once.
-    C selects a 550 ms software spring. Hold the rim 5 to 28% to
-    either side and hold SPACE once. It should pull towards centre.
-    Release SPACE to stop early. Wait a second between attempts.
-
-5   After each test press Y if you felt it or N if you did not.
-    S creates a new FFB-report-NNN.txt beside the EXE. Save before
-    closing. The report records the selected wheel, direction method,
-    command limit, peak request, driver status and your answers.
-    Review the report before sharing. There is no automatic upload.
-
-A status of playing means the driver accepted an effect. Only you can
-confirm that force reached the rim. If a method is unavailable, state
-which one. No other method is substituted in the lab.
-
-An idle, disconnected or unfocused window cannot start a force test.
-F8 stops game or lab commands only. External wheel firmware, hardware
-centering and driver effects operate independently.
+OPTIONAL TESTS
+    C selects a 550 ms centring spring. Hold the rim 5 to 28% off centre
+    and hold SPACE. The pull should be towards the centre. Stop if reversed.
+    F2 opens advanced settings. 1 uses SDL steering, 2 uses SDL Cartesian X,
+    3 uses DirectInput X. Compare methods at the same level. Enter returns.
+    K/L change the spring and custom pulse level. Above 5%, confirm each
+    advanced step with F10, up to 30% on eligible devices. B selects a
+    custom pulse. Changing devices or losing focus resets the level to 2%.
+    KD3 and Simucube Link require DirectInput X. Use Safe mode on Link.
+    Link keeps the custom level at 2%. For KD3 check USB 10f5:7130.
+    Keep K: DRIVE STOP within reach. Stop if steering verification fails.
+    For inputs only, run Scan-Inputs.cmd. Tab selects a device. Turn
+    slightly and press each pedal separately. S saves FFB-input-NNN.txt.

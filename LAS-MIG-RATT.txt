@@ -1,5 +1,5 @@
-OUTRUN 2 SP SDX     /     RATTEST 18
-Windows x64, experimentell version baserad på Wheel Test 17.
+OUTRUN 2 SP SDX     /     RATTEST 19
+Windows x64, experimentell version baserad på Wheel Test 18.
 
 TEST I SEX STEG
 1. Packa upp Portable-win64 i en ny mapp och kör Setup.cmd.
@@ -8,7 +8,7 @@ TEST I SEX STEG
    Start.exe → W. Kontrollera styrning och pedaler utan kraft.
    På CSL DD växlar Tab mellan enheterna. Spara rätt val med Enter.
 3. F slår av eller på FFB. När du aktiverar FFB börjar du på 5 %.
-   Spara med Enter. Kontrollera Wheel Test 18 i Local/runtime.log.
+   Spara med Enter. Kontrollera Wheel Test 19 i Local/runtime.log.
 4. Kör Single Player. Öppna Paus → Force feedback och välj Enhanced.
    Prova Tyre feel → Medium och välj Apply settings.
 5. Testa en kurva. Vill du ha mer motstånd, höj Corner resistance
@@ -16,18 +16,17 @@ TEST I SEX STEG
 6. Om ratten känns förutsägbar kan du jämföra två nivåer på Race
    strength. Behåll övriga värden. Avbryt vid oväntade rörelser.
 
-NYTT I RATTEST 18
+NYTT I RATTEST 19
 R3 och Simucube Link kan nu prova DirectInput även om enheten rapporterar
 två kraftaxlar. Endast en verifierad X/Y-kombination godtas i så fall.
-Stanna vid Unavailable och tryck S i FFB Lab. Dela FFB-report-NNN.txt
-efter granskning. FFB-input-NNN.txt gäller enbart inmatning.
-
-Puls på 20 % är ett engångsval. Fäst ratten, håll låg kraft i basen och
-ha nödstopp nära. Börja med en full puls på 2 % med bekräftad uppspelning.
-På Link krävs också att du känt pulsen och markerat Y. Släpp mellanslag,
-tryck T och läs varningen. Vänta minst en sekund och bekräfta med F10.
+FFB Lab testar styrningen utan kraft. Fäst ratten, håll låg kraft i basen
+och ha nödstopp nära. Tryck Enter i mitten. Håll ratten stilla en kort
+stund i varje läge som visas. G väljer en puls på 15 %, T väljer 20 %.
+Släpp mellanslag, läs varningen, vänta en sekund och bekräfta med F10.
 Håll mellanslag en gång inom tio sekunder. Släpp för att stoppa, K avbryter
-före start. Grundnivån återställs. Spelets kraftgräns påverkas inte.
+före start. Y eller N anger om du kände pulsen. Vid fel, avbryt testet.
+S sparar en rapport för hela passet. Granska FFB-report-NNN.txt före delning.
+För en svagare puls, välj F2 och B på grundnivån 2 %.
 
 Föregående spellogg sparas i Local/runtime.previous.log. Delad skärm
 har separata versus-p1.previous.log och versus-p2.previous.log.
@@ -50,7 +49,7 @@ förinställningen. B ändrar enskilda val. Spara med Enter.
 
 FRÅN RATTEST 16
 Spelet minns Race strength per ratt och profil (1, 2, 3).
-Vid start eller ny anslutning måste du bekräfta en högre styrka.
+Vid start eller ny anslutning måste du bekräfta styrkor över 30 %.
 Vänta minst en sekund och välj andra raden med Enter eller A.
 Esc eller B behåller den lägre nivån. Enter på Race strength
 öppnar frågan igen. Vänster sänker och sparar den nya nivån.
@@ -58,7 +57,7 @@ Esc eller B behåller den lägre nivån. Enter på Race strength
 På en identifierad MOZA R12 finns ett förval under Paus → Force feedback.
 Välj Spike / MOZA R12 och Apply settings. Kontrollera 180 grader i
 Pit House. Mixen gäller spelet generellt och använder 200 % boost.
-70 % Race strength kräver separat bekräftelse. Börja med låg kraft.
+70 % omfattas av samma engångsvarning. Börja med låg kraft.
 Däckkänslan lättar vid längre sladdar. Enhanced
 ger riktade stötar vid kontakt med bilar och räcken.
 
@@ -69,7 +68,7 @@ avtar när du är tillbaka på vägen. Med Corner resistance över
 finns i grundmenyn. Original använder arkadens egna krafter.
 Med aktiv ratt öppnar Paus → Force feedback den gemensamma menyn.
 Race strength gäller bara lopp. Höger begär fem procentenheter till.
-Läs varningen och bekräfta varje höjning separat. Vänster sänker.
+Bekräfta en gång över 30 % per ratt, profil och spelpass. Vänster sänker.
 En godkänd ratt kan nå 100 % av kommandot. Börja lågt. Starka krafter
 kan skada dig. Ha nödstoppet nära. F8 stoppar spelets krafter.
 Simucube Link har kvar 5 %. Ny anslutning återställer startgränsen.
@@ -99,7 +98,7 @@ FLER TESTVERKTYG
 - Simucube Link kräver verifierad X-axel via DirectInput. Använd
   Safe mode. Metod 3 i labbet med grundnivå 2 %. Spelet tillåter 0 eller 5 %.
 • FFB-Lab.exe kan köras helt separat utan spelfiler. Stäng spelet först.
-  Välj låg styrka i drivrutinen och börja med verktygets gräns på 2 %.
+  Välj låg styrka i drivrutinen och följ guiden i FFB Lab.
   Följ anvisningarna för mittläge, vänster, höger och mittläge.
 • Prova samma test med 2 för SDL X, 1 för SDL Steering och 3 för
   DirectInput. P väljer puls. C väljer fjäder. Håll mellanslag för ett
@@ -181,7 +180,7 @@ FORCE FEEDBACK
   Välj Off med F och spara i Wheel setup innan du startar ett nytt spel
   om du vill att de ska förbli av. Avbryt om krafterna går åt fel håll.
 • Alla kraftreglage finns i Paus → Force feedback. Välj mellan
-  Original och Enhanced. Höjningar av Race strength kräver bekräftelse.
+  Original och Enhanced. Bekräfta en gång över 30 % per spelpass.
   Testpulsen finns bara i FFB-Lab.exe och ändrar inte spelets inställningar.
 
 ANTECKNA GÄRNA

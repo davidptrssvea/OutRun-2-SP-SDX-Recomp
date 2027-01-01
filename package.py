@@ -5,7 +5,7 @@ import hashlib, os, re, shutil, subprocess, tempfile, zipfile
 root = Path(__file__).resolve().parent
 listing = root / 'release.lock'
 dist = root / 'dist'
-version = '0.8.0-rc5-wheel18'
+version = '0.8.0-rc5-wheel19'
 def require(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -51,11 +51,11 @@ def write(kind, files):
     target = dist/(name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for path,data in sorted(files.items()):
-            z.writestr('SDX-Wheel-18/'+path,data)
+            z.writestr('SDX-Wheel-19/'+path,data)
     with zipfile.ZipFile(target) as z:
         require(z.testzip() is None and len(z.infolist())==len(files),'ZIP failed')
         for path,data in files.items():
-            require(z.read('SDX-Wheel-18/'+path)==data,'Member verification failed')
+            require(z.read('SDX-Wheel-19/'+path)==data,'Member verification failed')
     print(target.name,len(files),'entries',target.stat().st_size,'bytes')
     return digest(target.read_bytes())+'  '+target.name+'\n'
 
@@ -70,7 +70,7 @@ if __name__=='__main__':
     env = dict(os.environ, PATH=str(gcc.parent)+os.pathsep+os.environ['PATH'])
     with tempfile.TemporaryDirectory() as d:
         tree=Path(d)
-        for f in ('src/ffb_lab.c','src/wheel_input.h','src/lindberghrecomp/src/runtime/or2_direct.h'):
+        for f in ('src/ffb_lab.c','src/games/or2/src/coast.h','src/wheel_input.h','src/lindberghrecomp/src/runtime/or2_direct.h'):
             (tree/f).parent.mkdir(parents=True,exist_ok=True)
             (tree/f).write_bytes(files[f])
         # Static SDL2, Windows libraries only. These two smoke tests never open a wheel.
