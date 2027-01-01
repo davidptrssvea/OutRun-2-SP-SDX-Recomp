@@ -120,10 +120,11 @@ int or2_cube=512;
 static int activeReflection;
 
 
+enum { ARCADE_MUSIC=90, ARCADE_ENGINE=135, ENGINE_MAX=200 };
 static const ORSettings defaults={5,10,10,1,4,0,14,
  {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V,SDL_SCANCODE_T,SDL_SCANCODE_S},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0,{0}};
+  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,ARCADE_MUSIC,ARCADE_ENGINE,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0,{0}};
 static void coastPreset(ORSettings *v,int p){
  static const int values[4][12]={{0,0,0,0,0,0,0,0,0,0,2,0},{1,1,1,1,0,1,1,1,1,1,2,1},{2,2,2,2,2,1,2,2,2,2,2,2},{2,2,2,2,3,1,2,3,2,2,2,2}};
  v->style=p;memcpy(v->fx,values[p],sizeof v->fx);
@@ -186,7 +187,7 @@ static int valid_settings(const ORSettings *o){
  if((unsigned)o->freeplay>1||(unsigned)o->level>4||o->bonus< -15||o->bonus>30||o->bonus%5||
     (unsigned)o->region>2||(unsigned)o->autoskip>1||o->sensitivity<50||o->sensitivity>150||
     (unsigned)o->ramp>20||(unsigned)o->display>2||(unsigned)o->music>100||
-    (unsigned)o->motor>100||(unsigned)o->effects>100)return 0;
+    (unsigned)o->motor>ENGINE_MAX||(unsigned)o->effects>100)return 0;
  if((unsigned)o->resolution>=RES_COUNT||(unsigned)o->reflect>2||(unsigned)o->bloom>15||(unsigned)o->sun>15||
     (unsigned)o->aa>1||(unsigned)o->af>4||(unsigned)o->stick>1||(unsigned)o->dead>40)return 0;
  if((unsigned)o->force>10||(unsigned)o->vibration>10||(unsigned)o->shared>1||
@@ -200,6 +201,14 @@ static int valid_settings(const ORSettings *o){
    for(int j=0;j<i;j++)if(o->pad[j]==o->pad[i])return 0;
  }
  return 1;
+}
+/* Shared by the two local cabinets. The engine fader needs eight bits
+   so levels above 127% cannot spill into the effects channel. */
+static unsigned packLevels(int music,int motor,int effects,int voices){
+ return music|(motor<<7)|(effects<<15)|(voices<<22);
+}
+static void unpackLevels(ORSettings *o,unsigned m){
+ o->music=m&127;o->motor=(m>>7)&255;o->effects=(m>>15)&127;o->voices=(m>>22)&127;
 }
 static void or2_params(void){
  extern void or2_mix_levels(int,int,int,int,int);
@@ -399,7 +408,7 @@ static int commit_settings(void){
   LONG h=current.force|(current.vibration<<4)|(current.wheel<<28);
   for(int j=0;j<5;j++)h|=current.haptic[j]<<(8+j*4);
   InterlockedExchange(&pair->rumble,h);
-  InterlockedExchange(&pair->mix,current.music|(current.motor<<7)|(current.effects<<14)|(current.voices<<21));
+  InterlockedExchange(&pair->mix,packLevels(current.music,current.motor,current.effects,current.voices));
   InterlockedExchange(&pair->wheelMix,(current.trim[0]+10)|((current.trim[1]+10)<<5)|((current.trim[2]+10)<<10));
   InterlockedExchange(&pair->wheelControl,wtPack(current.output));
   InterlockedExchange(&pair->tuning,0x10000|current.sensitivity|(current.ramp<<8)|(current.skid<<17)|(current.ffbTune<<24)|(current.tyreFeel<<27));
@@ -422,7 +431,7 @@ static void syncDrive(void){
  if(wtKD3Only)current.output.method=WT_DIRECT;
  current.force=h&15;current.vibration=(h>>4)&15;current.wheel=(h>>28)&3;
  for(int j=0;j<5;j++)current.haptic[j]=(h>>(8+j*4))&15;
- current.music=m&127;current.motor=(m>>7)&127;current.effects=(m>>14)&127;current.voices=(m>>21)&127;
+ unpackLevels(&current,m);
  current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;current.skid=(pair->tuning>>17)&127;current.ffbTune=(pair->tuning>>24)&7;current.tyreFeel=(pair->tuning>>27)&7;
  or2_params();
 }

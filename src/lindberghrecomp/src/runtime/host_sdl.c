@@ -3097,7 +3097,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==COAST)coastPreset(&draft,draft.style);
                 if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;draft.courses=draft.attractAudio=0;}
-                if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
+                if(page==MIXER){draft.music=defaults.music;draft.motor=defaults.motor;draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
                 if(page==WHEEL_BASIC)memset(draft.trim,0,sizeof draft.trim);
                 if(page==WHEEL_LAB){
                  draft.output=defaults.output;if(wtKD3Only)draft.output.method=WT_DIRECT;draft.force=defaults.force;draft.vibration=defaults.vibration;
@@ -3147,8 +3147,12 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==6)draft.attractAudio=(draft.attractAudio+3+d)%3;
                 }else if(page==MIXER){
                     int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.skid,&draft.sensitivity,&draft.ramp};
-                    if(row<7){
-                      int lo=row==5?50:0,hi=row==5?150:row==6?20:100;
+                    if(row==7&&(select||delta)){
+                      int classic=draft.music==ARCADE_MUSIC&&draft.motor==ARCADE_ENGINE;
+                      draft.music=classic?100:ARCADE_MUSIC;
+                      draft.motor=classic?100:ARCADE_ENGINE;
+                    }else if(row<7){
+                      int lo=row==5?50:0,hi=row==1?ENGINE_MAX:row==5?150:row==6?20:100;
                       int val=*values[row]+d*(row==6?1:5);
                       *values[row]=val<lo?lo:val>hi?hi:val;
                     }

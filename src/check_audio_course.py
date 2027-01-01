@@ -5,6 +5,7 @@ import tempfile, os, subprocess
 here = Path(__file__).resolve().parent
 rt = here / 'lindberghrecomp/src/runtime'
 sound = (rt/'hle_segaapi.c').read_text(encoding="utf-8")
+config = (rt/"or2_config.h").read_text(encoding="utf-8")
 host = (rt/'host_sdl.c').read_text(encoding="utf-8")
 glut = (rt/'hle_glut.c').read_text(encoding="utf-8")
 def section(text, start, end):
@@ -40,6 +41,8 @@ static void guest_call(CPU *c,unsigned pc,const uint32_t *args,int n){
     c->reg++; calls++;
 }
 """
+code += "typedef struct {int music,motor,effects,voices;} ORSettings;\n"
+code += section(config,"static unsigned packLevels(","static void or2_params(")
 code += section(glut,"static void or2_service_load(","void or2_after_swap(")
 code += section(host,"static unsigned courseLate,courseBudget;","/* The renderer may finish")
 code += section(sound,"typedef struct {float z[2][2][2];} MotorEQ;","static void mix(")
@@ -57,6 +60,40 @@ static double response(double freq) {
     return 10*log10(b/a);
 }
 int main(void){
+    for(int motor=0;motor<=200;motor++)for(int bits=0;bits<8;bits++){
+        int music=(bits&1)?100:0,fx=(bits&2)?85:0,voice=(bits&4)?95:0;
+        ORSettings o={0};
+        unpackLevels(&o,packLevels(music,motor,fx,voice));
+        assert(o.music==music&&o.motor==motor&&o.effects==fx&&o.voices==voice);
+    }
+    puts("PASS 1608 split-screen mixer combinations, including 135 and 200 percent");
+    /* A callback ends exactly on the ring boundary at 54.613 s. SDX
+       must see byte zero there, never 65536. Also test nonzero loops. */
+    double pos=0;
+    for(int i=1;i<=10240;i++){
+        for(int j=0;j<1024;j++){
+            if(pos>=16384)pos=loopCursor(pos,0,16384);
+            pos+=44100./48000;
+        }
+        pos=loopCursor(pos,0,16384);
+        assert(pos>=0 && pos<16384);
+        double expected=((int64_t)i*1024*44100%(48000*16384))/48000.;
+        /* Allow accumulated double rounding well below a single sample. */
+        assert(fabs(pos-expected)<1e-5);
+        if(i%2560==0)assert((uint32_t)pos==0);
+    }
+    assert(loopCursor(256.25,32,256)==32.25);
+    assert(loopCursor(480.5,32,256)==32.5);
+    float dc=0; double energy=0;
+    for(int i=0;i<96000;i++){
+        float x=.08f+.5f*sinf((float)(6.28318530718*80*i/48000.));
+        float out=streamSample(&dc,x);
+        if(i>=48000)energy+=out*out;
+    }
+    assert(fabs(10*log10(energy/6000.))<.05);
+    for(int i=0;i<48000;i++)streamSample(&dc,.08f);
+    assert(fabs(streamSample(&dc,.08f))<.00001);
+    puts("PASS ring boundaries, fractional loop start, stream bias and 80 Hz bass");
     double mid=response(540),detail=response(3100),bass=response(80);
     printf("Engine response at 80, 540, 3100 Hz: %+.2f / %+.2f / %+.2f dB\n",bass,mid,detail);
     assert(mid < -2.95 && mid > -3.4 && detail>1.5 && detail<2 && fabs(bass)<.2);

@@ -76,7 +76,7 @@ static int wtForeground(void){return foreground;}
 c += cut(inputs, "enum { WT_AXES", "static int wtDeviceModel(")
 c += cut(inputs, "static int wtScale(", "static int wtPedal(")
 c += cut(config, "enum { OR_TEST", "enum {HOME")
-c += cut(config, "static const ORSettings defaults", "static void coastPreset")
+c += cut(config, "enum { ARCADE_MUSIC=", "static void coastPreset")
 c += cut(wheel, "enum {W_CONSTANT", "static int wtForeground")
 c += cut(wheel, "static int wtPower(", "static void wheelClose")
 c += cut(wheel, "static int wheelUseX(", "static int wtBindingAllowed(")

@@ -804,20 +804,6 @@ static void h_glProgramStringARB(CPU *c)
                     memmove(add+strlen(damp),add,strlen(add)+1);
                     memcpy(add,damp,strlen(damp));
                 }
-            }else{
-                char *normal=strstr(converted,"### printTextureModes");
-                if(normal){
-                    const char *wave=
-                       "MAD Q0.xy,fragment.texcoord[0],{1.83,1.57,0,0},program.env[30].zwzw;\n"
-                       "TEX B,Q0,texture[0],2D;\n"
-                       "MAD Q0.xy,fragment.texcoord[0].yxzw,{.47,.62,0,0},program.env[30].wzwz;\n"
-                       "TEX C,Q0,texture[0],2D;\n"
-                       "ADD B.xy,B,-0.5;\nADD C.xy,C,-0.5;\n"
-                       "MUL B.xy,B,{.58,.58,0,0};\nMAD B.xy,C,{.39,.39,0,0},B;\n"
-                       "MAD t0.xy,B,program.env[30].y,t0;\n";
-                    memmove(normal+strlen(wave),normal,strlen(normal)+1);
-                    memcpy(normal,wave,strlen(wave));
-                }
             }
             char *tail=strstr(converted,paint?"MOV_SAT result.color,r0;":"MOV result.color,r0;");
             if(tail){
@@ -831,15 +817,20 @@ static void h_glProgramStringARB(CPU *c)
                  "LRP Q0.rgb,C.x,B,r0;\n"
                  "SUB C.rgb,one,Q0;\nMUL A.rgb,A,C;\nMAD Q0.rgb,A,{.14,.14,.14,0},Q0;\n"
                  "LRP_SAT r0.rgb,program.env[30].x,Q0,r0;\nMOV_SAT result.color,r0;\nEND\n":
-                 /* Preserve the stage palette. Reflected light and wave crests
-                    add a scalar amount of white in the remaining headroom. */
-                 "DP3_SAT Q0.x,t3,{.2126,.7152,.0722,0};\n"
-                 "MUL Q0.x,Q0.x,Q0.x;\nMUL Q0.x,Q0.x,Q0.x;\n"
-                 "ADD A.x,t0.x,t0.y;\nMAD_SAT A.x,A.x,{4.2}.x,{-4.8}.x;\n"
-                 "MUL A.x,A.x,A.x;\nMUL A.x,A.x,A.x;\n"
-                 "MUL Q0.x,Q0.x,{.16}.x;\nMAD_SAT Q0.x,A.x,{.28}.x,Q0.x;\n"
-                 "SUB C.rgb,one,r0;\nMAD B.rgb,Q0.x,C,r0;\n"
-                 "MAX A.w,fog.w,{.78}.x;\nMUL_SAT A.w,program.env[30].y,A.w;\nLRP_SAT r0.rgb,A.w,B,r0;\n"
+                 /* Keep the native reflection vector, cube alpha and fog.
+                    Extra ripples modulate brightness equally in RGB, never
+                    the direction or colour of the sampled environment. */
+                 "MAD Q0.xy,fragment.texcoord[0],{1.83,1.57,0,0},program.env[30].zwzw;\n"
+                 "TEX B,Q0,texture[0],2D;\n"
+                 "MAD Q0.xy,fragment.texcoord[0].yxzw,{.47,.62,0,0},program.env[30].wzwz;\n"
+                 "TEX C,Q0,texture[0],2D;\n"
+                 "ADD A.xy,B,-C;\n"
+                 "ADD A.x,A.x,A.y;\n"
+                 "MUL_SAT A.y,program.env[30].y,{.666667}.x;\n"
+                 "MUL A.x,A.x,{.12}.x;\n"
+                 "MUL_SAT A.y,A.y,fog.w;\n"
+                 "MUL A.x,A.x,A.y;\n"
+                 "MAD r0.rgb,r0,A.x,r0;\n"
                  "MOV result.color,r0;\nEND\n");
                 src=converted;len=strlen(src);
                 fprintf(stderr,"[coast] material %s\n",paint?"paint":"water");

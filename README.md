@@ -89,6 +89,13 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 * Choose **Apply settings** to save the mode and mix. **Esc** discards pending edits. Race strength saves independently. For a diagnostic pulse use **FFB Lab** with the game closed.
 * Detection favours a saved, verified wheel over USB order. A product name alone can suggest input calibration but cannot authorise forces. If a device is missing, press W, cycle devices with Tab and check wheel-check.txt.
 
+### Music, engine and water preview
+
+* **Pause → Audio mixer → Sound balance** offers **Arcade** (90% music and 135% engine) and **Classic** (100% each). Choose **Apply settings** to save. Arcade is the starting point for new profiles. Existing mixes keep their saved values. The preset changes only music and engine levels.
+* **Engine volume** runs from 0 to 200% in 5% steps. At 100% the engine keeps its original gain. Adjusting either fader independently can show **Custom**. Both seats share the mix in Split Screen.
+* **Music continuity.** The player now reports the beginning of the ring buffer when a block ends on the wrap point. This prevents a repeated refill roughly every 54.6 seconds with 44.1 kHz songs and 1,024-frame output. A 5 Hz filter removes the steady bias in the original music stream.
+* **Enhanced water** keeps the original reflection direction and colour. Animated ripples now vary the brightness of the reflection. Colour grading remains a separate setting.
+
 ### Engine sound and split-screen forks
 
 * **Player engine.** The mixer now fades changes in the engine layers over 128 samples (about 2.7 ms at 48 kHz). A small cut near 540 Hz and lift around 3.1 kHz target the muffled buzz. This filter applies only to the engine bus. The pitch, loop points, music and voice levels are preserved. To isolate a sound, compare **Pause > Audio mixer > Player engine** at your normal setting and at zero, applying each change. Restore your usual volume afterwards.

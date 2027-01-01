@@ -62,6 +62,7 @@ typedef struct SegaBuf {
     double   pos;                     /* in frames */
     uint32_t loop_start, loop_end, end;   /* bytes */
     float    vol[2];
+    float    streamDC[2]; /* subsonic bias on the SDX ADX stream */
     float    lastMotor[2][2]; /* per-channel sends at the previous mix boundary */
     float    atten;                   /* SetSynthParam 0, as a gain */
     float    level[2][NSEND];
@@ -215,6 +216,24 @@ static float motorRamp(float before,float target,int i)
     return i>=127?target:before+(target-before)*((i+1)*(1.f/128.f));
 }
 
+/* The CRI writer calculates free space from the reported byte position.
+   Reporting exactly the ring size lets it refill a second time at offset
+   zero. At 44.1 -> 48 kHz this can happen every 2560 SDL blocks. */
+static double loopCursor(double pos, uint32_t start, uint32_t limit)
+{
+    return pos >= limit && limit > start
+        ? start + fmod(pos - limit, limit - start) : pos;
+}
+
+/* Subtract the running mean before the game's gains and limiter. The
+   5 Hz corner leaves bass intact and removes the DC offset in SDX songs. */
+static float streamSample(float *dc, float sample)
+{
+    float y=sample-*dc;
+    *dc+=0.0006542843f*y;
+    return y;
+}
+
 static void mix(void *ud, Uint8 *stream, int len)
 {
     (void)ud;
@@ -259,7 +278,7 @@ static void mix(void *ud, Uint8 *stream, int len)
         for (int i = 0; i < frames; i++) {
             uint32_t f = (uint32_t)b->pos;
             if (b->looping && !b->release ? f >= lend : f >= end) {
-                if (b->looping && !b->release && lend > lstart) { b->pos = lstart + fmod(b->pos - lend, lend - lstart); f = (uint32_t)b->pos; }
+                if (b->looping && !b->release && lend > lstart) { b->pos = loopCursor(b->pos,lstart,lend); f = (uint32_t)b->pos; }
                 else { b->playing = 0; b->pos = end; break; }
             }
             if (f >= total) { b->playing = 0; break; }
@@ -272,6 +291,7 @@ static void mix(void *ud, Uint8 *stream, int len)
             for (int ch = 0; ch < chans; ch++) {
                 float s = sample(b, f, ch);
                 if (fraction) s += (sample(b, next, ch) - s) * fraction;
+                if(b->bus==0)s=streamSample(&b->streamDC[ch],s);
                 float left=gl[ch],right=gr[ch];
                 if(engine&&i<127&&gain[1]>0){
                     left=motorRamp(b->lastMotor[ch][0],left,i);
@@ -282,6 +302,9 @@ static void mix(void *ud, Uint8 *stream, int len)
             }
             b->pos += step;
         }
+        /* Publish a wrapped position even if the last sample of this
+           callback was the end of the loop. Preserve sub-frame phase. */
+        if(b->looping && !b->release)b->pos=loopCursor(b->pos,lstart,lend);
         if(engine)for(int ch=0;ch<chans;ch++){
             float *v=b->lastMotor[ch];
             v[0]=gain[1]>0?motorRamp(v[0],gl[ch],frames-1):0;
@@ -512,12 +535,21 @@ static void h_status(CPU *c)
 static void h_get_pos(CPU *c)
 {
     SegaBuf *b = buf_of(A32(0));
-    RET(b ? (uint32_t)b->pos * frame_bytes(b) : 0);
+    if (!b) { RET(0); return; }
+    LOCK();
+    uint32_t bytes=(uint32_t)b->pos * frame_bytes(b);
+    UNLOCK();
+    RET(bytes);
 }
 static void h_set_pos(CPU *c)
 {
     SegaBuf *b = buf_of(A32(0));
-    LOCK(); if (b) b->pos = A32(1) / (double)frame_bytes(b); UNLOCK();
+    LOCK();
+    if (b) {
+        b->pos = A32(1) / (double)frame_bytes(b);
+        memset(b->streamDC,0,sizeof b->streamDC);
+    }
+    UNLOCK();
     RET(SEGA_OK);
 }
 static void h_get_user(CPU *c) { SegaBuf *b = buf_of(A32(0)); RET(b ? b->user : 0); }
