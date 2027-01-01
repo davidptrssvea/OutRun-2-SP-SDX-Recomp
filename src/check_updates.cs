@@ -36,8 +36,8 @@ static class UpdateChecks {
   Test(Releases.Newer("0.8.0","0.8.0-rc10"),"stable after RC");
   Test(!Releases.Newer("0.8.0-rc8","0.8.0")&&!Releases.Newer("0.8.0","0.8.0"),"no downgrade or repeat");
   Test(!Releases.Newer("0.8.1-rc9-wheel22","0.8.0")&&!Releases.Newer("../8.0.0","0.8.0"),"skip experimental and malformed tags");
-  string json="[{\"tag_name\":\"v0.9.0-rc1-wheel3\"},{\"tag_name\":\"v1.0.0\",\"draft\":true},{\"tag_name\":\"v0.8.0-rc7\"},{\"tag_name\":\"v0.8.0-rc6\"}]";
-  Test(Releases.Select(Encoding.UTF8.GetBytes(json)).Version=="0.8.0-rc7","mixed release list");
+  string json="[{\"tag_name\":\"v0.9.0-rc1-wheel3\"},{\"tag_name\":\"v1.0.0\",\"draft\":true},{\"tag_name\":\"v0.8.0-rc8\"},{\"tag_name\":\"v0.8.0-rc7\"}]";
+  Test(Releases.Select(Encoding.UTF8.GetBytes(json)).Version=="0.8.0-rc8","mixed release list");
   string kit=Path.Combine(temp,"kit");
   var b=File.ReadAllBytes(args[0]);var r=Describe(b);
   var a=r.Portable;string digest=a.digest;
@@ -47,13 +47,13 @@ static class UpdateChecks {
   Reject(()=>Releases.Unpack(r,b,kit),"changed ZIP");
   b[0]^=1;
   Test(!Directory.Exists(kit),"no writes before checksum");
-  foreach(string name in new[]{"SDX-RC7/../escape","SDX-RC7/Local:stream","SDX-RC7/..\\escape","SDX-RC7/CON","SDX-RC7//root"}){
+  foreach(string name in new[]{"SDX-RC8/../escape","SDX-RC8/Local:stream","SDX-RC8/..\\escape","SDX-RC8/CON","SDX-RC8//root"}){
    byte[] malformed=Fixture(name);
    Reject(()=>Releases.Unpack(Describe(malformed),malformed,kit),"reject "+name);
   }
-  var dup=Fixture("SDX-RC7/a","SDX-RC7/A");
+  var dup=Fixture("SDX-RC8/a","SDX-RC8/A");
   Reject(()=>Releases.Unpack(Describe(dup),dup,Path.Combine(temp,"duplicate")),"duplicate entry");
-  var partial=Fixture("SDX-RC7/SetupHost.exe");
+  var partial=Fixture("SDX-RC8/SetupHost.exe");
   Reject(()=>Releases.Unpack(Describe(partial),partial,Path.Combine(temp,"partial")),"incomplete kit");
   Test(!File.Exists(Path.Combine(temp,"escape")),"no write outside destination");
   Releases.Unpack(r,b,kit);

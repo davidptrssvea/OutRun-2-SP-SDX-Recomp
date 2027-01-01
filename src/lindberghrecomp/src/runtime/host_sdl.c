@@ -487,6 +487,34 @@ static int mappedSteering(SDL_GameController *pad,const ORSettings *o,const WTPr
  if(o->sensitivity==100)return sign*SDL_min(magnitude,32768);
  return sign*(int)(32767.f*powf(fminf(1.f,magnitude/32767.f),100.f/o->sensitivity));
 }
+/* The arcade selection screens read the wheel axis. A short full
+   deflection followed by centre produces a distinct step even on a tap.
+   Repeat only after a deliberate hold. This never runs on the road. */
+typedef struct {int dir;unsigned start;} MenuArrow;
+static int menuPulse(MenuArrow *a,int dir,unsigned frame){
+ if(a->dir!=dir){a->dir=dir;a->start=frame;}
+ unsigned held=frame-a->start;
+ return dir&&(held<7||(held>=25&&(held-25)%12<6))?dir*31000:0;
+}
+static int menuArrow(SDL_GameController *pad,int seat){
+ static MenuArrow a[2];
+ int dir=0;
+ if(pad&&rd32(GVA(0x08303cf4))==10&&!notice_active()&&!g_pause_requested){
+   if(wtPad(pad)){
+      SDL_Joystick *js=SDL_GameControllerGetJoystick(pad);
+      int hat=SDL_JoystickNumHats(js)>0?SDL_JoystickGetHat(js,0):0;
+      dir=(hat==SDL_HAT_RIGHT)-(hat==SDL_HAT_LEFT);
+      for(int k=0;k<WT_KEYS;k++)if(wt.keys[k]==WT_BUTTONS+(dir>0?1:3))dir=0;
+   }else{
+      int left=SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+      int right=SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+      dir=right-left;
+      /* Preserve explicit assignments to the two arrows. */
+      for(int k=0;k<PAD_COUNT;k++)if(current.pad[k]==(dir>0?SDL_CONTROLLER_BUTTON_DPAD_RIGHT:SDL_CONTROLLER_BUTTON_DPAD_LEFT))dir=0;
+   }
+ }
+ return menuPulse(&a[seat],dir,g_frame);
+}
 static int keyboardSteering(int x,int ramp){
  int target=31000*((!!race_key(1))-(!!race_key(0)));
  int step=ramp?(31000+ramp-1)/ramp:62000;
@@ -510,6 +538,8 @@ unsigned or2_axis(unsigned ch){
        getenv("OR2_TEST") && getenv("OR2_QA_CFG") && getenv("LINDBERGH_HIDDEN") &&
        getenv("OR2_QA_ORIGINAL") && rd32(GVA(0x08303cf4)) == 10)
        return g_frame < 922 || g_frame >= 940 ? 63000 : 32768;
+   int arrow=menuArrow(pad,seat);
+   if(arrow)return 32768+arrow;
    int x=mappedSteering(pad,&current,&wt);
    static unsigned last=~0u;static int keyX,lastSeat=-1;
    if(seat==active){
@@ -3133,9 +3163,9 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==DETAIL)memset(draft.detail,0,sizeof draft.detail);
                 if(page==ADVANCED)memset(draft.advanced,0,sizeof draft.advanced);
                 if(page==COAST)coastPreset(&draft,draft.style);
-                if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;}
+                if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;draft.hudWide=draft.hudFade=draft.hideClock=0;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;draft.courses=draft.attractAudio=0;}
-                if(page==MIXER){draft.music=defaults.music;draft.motor=defaults.motor;draft.crashVolume=defaults.crashVolume;draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
+                if(page==MIXER){draft.rawVoice=defaults.rawVoice;draft.music=defaults.music;draft.motor=defaults.motor;draft.crashVolume=defaults.crashVolume;draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
                 if(page==WHEEL_BASIC){memset(draft.trim,0,sizeof draft.trim);draft.haptic[2]=defaults.haptic[2];}
                 if(page==WHEEL_LAB){
                  draft.output=defaults.output;if(wtKD3Only)draft.output.method=WT_DIRECT;draft.force=defaults.force;draft.vibration=defaults.vibration;
@@ -3172,6 +3202,9 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==3)selectAA((raceAA(&draft)+8+d)%8);
                     if(row==7)draft.refresh^=1;
                     if(row==8)draft.vsync^=1;
+                    if(row==9)draft.hudWide^=1;
+                    if(row==10)draft.hudFade=SDL_clamp(draft.hudFade-d,0,10);
+                    if(row==11)draft.hideClock=(draft.hideClock+4+d)%4;
                     if(row==6)draft.display=(draft.display+3+d)%3;
                     if(row==5)draft.reflect=(draft.reflect+3+d)%3;
                     if(row==4)draft.af=(draft.af+5+d)%5;
@@ -3185,7 +3218,8 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==6)draft.attractAudio=(draft.attractAudio+3+d)%3;
                 }else if(page==MIXER){
                     int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.crashVolume,&draft.skid,&draft.sensitivity,&draft.ramp};
-                    if(row==MIX_BALANCE&&(select||delta)){
+                    if(row==MIX_CLARITY)draft.rawVoice^=1;
+                    else if(row==MIX_BALANCE&&(select||delta)){
                       int classic=draft.music==ARCADE_MUSIC&&draft.motor==ARCADE_ENGINE;
                       draft.music=classic?100:ARCADE_MUSIC;
                       draft.motor=classic?100:ARCADE_ENGINE;

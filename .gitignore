@@ -11,6 +11,7 @@
 !/src/check_wheel.py
 !/src/check_moza.py
 !/src/check_audio_course.py
+!/src/check_rc8.py
 !/src/portable_path.h
 !/NOTICE.md
 !/README.md

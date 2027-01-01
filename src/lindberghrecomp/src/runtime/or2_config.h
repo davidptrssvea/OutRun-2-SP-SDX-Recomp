@@ -111,6 +111,8 @@ typedef struct {
  WTControl output;
  int courses,attractAudio,tyreFeel; /* 0 retains Wheel Test 09 */
  int trim[3]; /* centre, bend, surface: signed 10% steps relative to stock */
+ /* Store transparency so a zero-filled legacy profile stays fully visible. */
+ int hudWide,hudFade,hideClock,rawVoice;
 } ORSettings;
 enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB,WHEEL_COMPARE,INPUT_TEST,INPUT_CAL,WHEEL_TUNE,WHEEL_GUIDE,WHEEL_GRAPH,WHEEL_RISK,WHEEL_BASIC};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
@@ -179,6 +181,7 @@ float or2_bloom=1,or2_sun=1;
 static int valid_settings(const ORSettings *o){
  if(!wtOptionsOK(o->output))return 0;
  for(int i=0;i<3;i++)if(o->trim[i]<-10||o->trim[i]>10)return 0;
+ if((unsigned)o->hudWide>1||(unsigned)o->hudFade>10||(unsigned)o->hideClock>3||(unsigned)o->rawVoice>1)return 0;
  if((unsigned)o->vsync>1||(unsigned)o->ffbTune>4||(unsigned)o->tyreFeel>4)return 0;
  for(int i=0;i<4;i++)if((unsigned)o->advanced[i]>3)return 0;
  for(int i=0;i<5;i++)if((unsigned)o->haptic[i]>10)return 0;
@@ -212,6 +215,8 @@ static void unpackLevels(ORSettings *o,unsigned m){
  o->music=m&127;o->motor=(m>>7)&255;o->effects=(m>>15)&127;o->voices=(m>>22)&127;
 }
 static void or2_params(void){
+ extern void or2_voice_mode(int);
+ or2_voice_mode(current.rawVoice);
  extern void or2_mix_levels(int,int,int,int,int,int);
  or2_mix_levels(split_id==2?0:current.music,split_id?current.motor*7/10:current.motor,split_id?current.effects/2:current.effects,split_id?current.voices/2:current.voices,current.skid,current.crashVolume);
  fprintf(stderr,"[arcade] free %d level %d seconds %+d region %d auto %d stick %d keyboard %d display %d mix %d/%d/%d\n",
@@ -312,6 +317,18 @@ void or2_load(void){
      if(valid_settings(&t))o=t;
      continue;
     }
+    if(!strncmp(line,"race_hud=",9)){
+      int a,b,c;char tail;
+      if(sscanf(line+9,"%d %d %d %c",&a,&b,&c,&tail)==3&&(unsigned)a<=1&&(unsigned)b<=10&&(unsigned)c<=3){
+        o.hudWide=a;o.hudFade=b;o.hideClock=c;
+      }
+      continue;
+    }
+    if(!strncmp(line,"voice_original=",15)){
+      int raw;char tail;
+      if(sscanf(line+15,"%d %c",&raw,&tail)==1&&(unsigned)raw<=1)o.rawVoice=raw;
+      continue;
+    }
     if(!strncmp(line,"crash_volume=",13)){
      char *end;
      long v=strtol(line+13,&end,10);
@@ -406,6 +423,7 @@ static int commit_settings(void){
  if(saveMethod)
   fprintf(f,"ffb_output=%d\n",wtPack(stored));
  fprintf(f,"wheel=%d\nffb_tune=%d\ntyre_feel=%d\n",draft.wheel,draft.ffbTune,draft.tyreFeel);
+ fprintf(f,"race_hud=%d %d %d\nvoice_original=%d\n",draft.hudWide,draft.hudFade,draft.hideClock,draft.rawVoice);
  fprintf(f,"frame_rate=%d\nvsync=%d\n",draft.refresh?120:60,draft.vsync);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
  if(!ok||!MoveFileExA(temp,cfg,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileA(temp);return 0;}
@@ -415,7 +433,7 @@ static int commit_settings(void){
   LONG h=current.force|(current.vibration<<4)|(current.wheel<<28);
   for(int j=0;j<5;j++)h|=current.haptic[j]<<(8+j*4);
   InterlockedExchange(&pair->rumble,h);
-  InterlockedExchange(&pair->mix,packLevels(current.music,current.motor,current.effects,current.voices));
+  InterlockedExchange(&pair->mix,packLevels(current.music,current.motor,current.effects,current.voices)|(current.rawVoice<<29));
   InterlockedExchange(&pair->wheelMix,(current.trim[0]+10)|((current.trim[1]+10)<<5)|((current.trim[2]+10)<<10));
   InterlockedExchange(&pair->wheelControl,wtPack(current.output));
   InterlockedExchange(&pair->crashVolume,current.crashVolume);
@@ -439,7 +457,7 @@ static void syncDrive(void){
  if(wtKD3Only)current.output.method=WT_DIRECT;
  current.force=h&15;current.vibration=(h>>4)&15;current.wheel=(h>>28)&3;
  for(int j=0;j<5;j++)current.haptic[j]=(h>>(8+j*4))&15;
- unpackLevels(&current,m);
+ unpackLevels(&current,m);current.rawVoice=(m>>29)&1;
  current.crashVolume=pair->crashVolume;
  current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;current.skid=(pair->tuning>>17)&127;current.ffbTune=(pair->tuning>>24)&7;current.tyreFeel=(pair->tuning>>27)&7;
  or2_params();

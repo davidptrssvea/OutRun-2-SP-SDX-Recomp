@@ -131,6 +131,58 @@ void or2_sprite(int enter){
    else if(changed){int w=or2_h*16/9;glViewport((or2_w-w)/2,0,w,or2_h);}
  }else if(changed)glViewport(vp[0],vp[1],vp[2],vp[3]);
 }
+/* Only the verified 4-vertex strip at the first sprite call site uses
+   this 640x480 logical atlas. Use UVs for the rotating burst and zooming
+   countdown digits, not texture names (which change on a retry). */
+typedef struct {float x,y,z,w;unsigned char rgba[4];float u,v;} RaceVertex;
+_Static_assert(sizeof(RaceVertex)==28,"SDX sprite stride");
+static int raceLayout(RaceVertex q[4],int wide,int fade,int hide){
+ float x=0,y=0;
+ for(int i=0;i<4;i++){x+=q[i].x*.25f;y+=q[i].y*.25f;}
+ if(!isfinite(x)||!isfinite(y))return 0;
+ int u=(int)lroundf(q[0].u*512),v=(int)lroundf(q[0].v*512);
+ int du=(int)lroundf((q[2].u-q[0].u)*512);
+ int start=fabsf(x-320)<4&&fabsf(y-240)<4&&
+    ((v==351&&du==90&&(u==1||u==93||u==185))||
+     (u==1&&v==511&&du==210)||(u==1&&v==355&&du==130));
+ int timer=x>=240&&x<=400&&y>=10&&y<=94&&fabsf(q[2].x-q[0].x)<=160;
+ int side=0;
+ if(!start&&!timer){
+   if(x<192&&(y<168||y>312))side=-1;
+   if(x>448&&y<168)side=1;
+   if(!side)return 0;
+ }
+ if(start&&!(hide&1))return 0;
+ if(start||(timer&&(hide&2)))fade=10;
+ if(!fade&&(!wide||!side))return 0;
+ /* The native projection centres 640 units in a ~853-unit safe area.
+    Retain 4:3 sprite proportions, including the rotating tacho needle. */
+ for(int i=0;i<4;i++){
+    if(wide)q[i].x+=side*82.f;
+    q[i].rgba[3]=(q[i].rgba[3]*(10-fade)+5)/10;
+ }
+ return 1;
+}
+void or2_race_sprite(int enter){
+ static RaceVertex saved[4];
+ static int changed;
+ RaceVertex *q=(RaceVertex*)G2H(GVA(0x08371b80));
+ if(enter){
+   or2_sprite(1);
+   changed=0;
+   if(inRace()&&(current.hudWide||current.hudFade||current.hideClock)){
+      /* The recorder snapshots the adjusted strip on the draw call.
+         Midpoints play back the ordinary sprite marker, so no double shift. */
+      RaceVertex tmp[4];memcpy(tmp,q,sizeof tmp);
+      if(raceLayout(tmp,current.hudWide,current.hudFade,current.hideClock)){
+        memcpy(saved,q,sizeof saved);memcpy(q,tmp,sizeof tmp);changed=1;
+      }
+   }
+ }else{
+   if(changed){memcpy(q,saved,sizeof saved);changed=0;}
+   or2_sprite(0);
+ }
+}
 GLuint or2_target;
 static GLuint or2_resolved;
 static void pause_texture_setup(GLuint texture);

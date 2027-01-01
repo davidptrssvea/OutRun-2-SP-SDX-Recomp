@@ -183,6 +183,47 @@ static float sample(const SegaBuf *b, uint32_t frame, int ch)
     return s / 32768.0f;
 }
 
+/* Voice cues alone. Prepare a normalised 12-tap Lanczos bank off the
+   audio thread. No adjacent memory may bleed into short dialogue clips. */
+enum { SPEECH_PHASES=256, SPEECH_TAPS=12 };
+static float speechWeights[SPEECH_PHASES+1][SPEECH_TAPS];
+static SDL_atomic_t voiceOriginal={1};
+static void speechInit(void){
+ for(int i=0;i<=SPEECH_PHASES;i++){
+  double sum=0;
+  for(int j=0;j<SPEECH_TAPS;j++){
+   double a=3.141592653589793*(j-5-i/(double)SPEECH_PHASES);
+   double k=a==0?1:sin(a)/a*sin(a/6)/(a/6);
+   sum+=k;speechWeights[i][j]=(float)k;
+  }
+  for(int j=0;j<SPEECH_TAPS;j++)speechWeights[i][j]/=(float)sum;
+ }
+}
+void or2_voice_mode(int original){
+ static int ready;
+ if(!ready){speechInit();ready=1;}
+ SDL_AtomicSet(&voiceOriginal,original);
+}
+static float speechSample(const SegaBuf *b,uint32_t f,uint32_t end,int ch,float frac){
+ if(!end||f>=end)return 0;
+ const float *k=speechWeights[(int)(frac*SPEECH_PHASES+.5f)];
+ float v=0;
+ for(int j=0;j<SPEECH_TAPS;j++){
+   int64_t at=(int64_t)f+j-5;
+   uint32_t i=at<0?0:at>=end?end-1:(uint32_t)at;
+   v+=sample(b,i,ch)*k[j];
+ }
+ return v;
+}
+/* Gentle low cut for rumble, then ease the brittle top octave.
+   No envelope compressor or auto gain. Independent histories per channel. */
+typedef struct {float bass[2],body[2];} SpeechTone;
+static float speechFilter(SpeechTone *e,int c,float x){
+ e->bass[c]+=.01042f*(x-e->bass[c]);
+ float clean=x-e->bass[c];
+ e->body[c]+=.493f*(clean-e->body[c]);
+ return .96f*(clean+.29f*(e->body[c]-clean));
+}
 /* How much of one source channel reaches the left and right outputs. */
 static void gains(const SegaBuf *b, int ch, float *l, float *r)
 {
@@ -272,6 +313,9 @@ static void mix(void *ud, Uint8 *stream, int len)
     frames=len/(2*sizeof(float));
     float motor[CHUNK*2]={0};
     static MotorEQ tone;
+    static SpeechTone voiceTone;
+    float speech[CHUNK*2]={0};
+    int clear=!SDL_AtomicGet(&voiceOriginal),spoken=0;
     int engineActive=0;
     mixed_frames += (unsigned)frames;
     memset(stream, 0, (size_t)len);
@@ -298,7 +342,9 @@ static void mix(void *ud, Uint8 *stream, int len)
         for (int ch = 0; ch < chans; ch++) {gains(b,ch,&gl[ch],&gr[ch]);gl[ch]*=gain[b->bus];gr[ch]*=gain[b->bus];}
         int engine=b->bus==1;
         if(engine&&gain[1]>0)engineActive=1;
-        float *dst=engine?motor:out;
+        int voice=clear&&b->bus==3&&gain[3]>0;
+        if(voice)spoken=1;
+        float *dst=engine?motor:voice?speech:out;
         for (int i = 0; i < frames; i++) {
             uint32_t f = (uint32_t)b->pos;
             if (b->looping && !b->release ? f >= lend : f >= end) {
@@ -313,8 +359,13 @@ static void mix(void *ud, Uint8 *stream, int len)
             else if (next >= end || next >= total) next = f;
             float fraction = (float)(b->pos - f);
             for (int ch = 0; ch < chans; ch++) {
-                float s = sample(b, f, ch);
-                if (fraction) s += (sample(b, next, ch) - s) * fraction;
+                float s;
+                if(voice&&fraction&&!b->looping&&step<1.0)
+                    s=speechSample(b,f,end<total?end:total,ch,fraction);
+                else {
+                    s=sample(b,f,ch);
+                    if(fraction)s+=(sample(b,next,ch)-s)*fraction;
+                }
                 if(b->bus==0)s=streamSample(&b->streamDC[ch],s);
                 float left=gl[ch],right=gr[ch];
                 if(engine&&i<127&&gain[1]>0){
@@ -335,6 +386,8 @@ static void mix(void *ud, Uint8 *stream, int len)
             v[1]=gain[1]>0?motorRamp(v[1],gr[ch],frames-1):0;
         }
     }
+    if(!spoken)memset(&voiceTone,0,sizeof voiceTone);
+    else for(int i=0;i<frames*2;i++)out[i]+=speechFilter(&voiceTone,i&1,speech[i]);
     if(!engineActive)memset(&tone,0,sizeof tone);
     else for(int i=0;i<frames*2;i++)out[i]+=motorTone(&tone,i&1,motor[i]);
     UNLOCK();
@@ -547,7 +600,23 @@ static void h_destroy(CPU *c)
     UNLOCK();
     RET(SEGA_OK);
 }
-static void h_play(CPU *c)  { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) { memset(b->lastMotor,0,sizeof b->lastMotor); b->bus=voice_bus(b->user); if(getenv("OR2_PROBE"))fprintf(stderr,"[or2-bus] %d user %x owner %x\n",b->bus,b->user,b->user>=GVA(0x08932000)&&b->user<GVA(0x08960000)?rd32(b->user+0x64):0); b->playing = 1; b->paused = 0; b->release = 0; } UNLOCK(); RET(SEGA_OK); }
+static void h_play(CPU *c){
+    SegaBuf *b=buf_of(A32(0));
+    LOCK();
+    if(b){
+        memset(b->lastMotor,0,sizeof b->lastMotor);
+        b->bus=voice_bus(b->user);
+        if(getenv("OR2_PROBE")){
+            if(b->bus==3)fprintf(stderr,"[speech] rate=%u channels=%u loop=%d original=%d\n",
+                b->rate,b->chans,b->looping,SDL_AtomicGet(&voiceOriginal));
+            fprintf(stderr,"[or2-bus] %d user %x owner %x\n",b->bus,b->user,
+                b->user>=GVA(0x08932000)&&b->user<GVA(0x08960000)?rd32(b->user+0x64):0);
+        }
+        b->playing=1;b->paused=0;b->release=0;
+    }
+    UNLOCK();
+    RET(SEGA_OK);
+}
 static void h_stop(CPU *c)  { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) { b->playing = 0; b->paused = 0; } UNLOCK(); RET(SEGA_OK); }
 static void h_pause(CPU *c) { SegaBuf *b = buf_of(A32(0)); LOCK(); if (b) b->paused = 1; UNLOCK(); RET(SEGA_OK); }
 /* status: 0 stop, 1 active, 2 pause */

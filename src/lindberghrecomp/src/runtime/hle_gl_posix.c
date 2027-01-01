@@ -818,8 +818,9 @@ static void h_glProgramStringARB(CPU *c)
                  "SUB C.rgb,one,Q0;\nMUL A.rgb,A,C;\nMAD Q0.rgb,A,{.14,.14,.14,0},Q0;\n"
                  "LRP_SAT r0.rgb,program.env[30].x,Q0,r0;\nMOV_SAT result.color,r0;\nEND\n":
                  /* Keep the native reflection vector, cube alpha and fog.
-                    Extra ripples modulate brightness equally in RGB, never
-                    the direction or colour of the sampled environment. */
+                    Scale ripples equally in RGB. Only on the ocean material,
+                    cool green-dominant reflections towards azure. Gate by
+                    chroma and fog so foam, sunsets and the horizon stay neutral. */
                  "MAD Q0.xy,fragment.texcoord[0],{1.83,1.57,0,0},program.env[30].zwzw;\n"
                  "TEX B,Q0,texture[0],2D;\n"
                  "MAD Q0.xy,fragment.texcoord[0].yxzw,{.47,.62,0,0},program.env[30].wzwz;\n"
@@ -830,6 +831,12 @@ static void h_glProgramStringARB(CPU *c)
                  "MUL A.x,A.x,{.12}.x;\n"
                  "MUL_SAT A.y,A.y,fog.w;\n"
                  "MUL A.x,A.x,A.y;\n"
+                 "SUB_SAT B.x,r0.g,r0.r;\n"
+                 "SUB B.y,r0.g,r0.b;\n"
+                 "MAD_SAT B.y,B.y,{4.0}.x,{.55}.x;\n"
+                 "MUL B.x,B.x,B.y;\n"
+                 "MUL B.x,B.x,A.y;\n"
+                 "MAD r0.rgb,B.x,{0,-.17,.54,0},r0;\n"
                  "MAD r0.rgb,r0,A.x,r0;\n"
                  "MOV result.color,r0;\nEND\n");
                 src=converted;len=strlen(src);

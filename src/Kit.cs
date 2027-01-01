@@ -17,7 +17,7 @@ using System.Drawing.Drawing2D;
 
 [assembly: System.Reflection.AssemblyInformationalVersion(Kit.Version)]
 static class Kit {
- internal const string Version="0.8.0-rc7";
+ internal const string Version="0.8.0-rc8";
  internal static readonly string Host=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Root=Releases.Home(Host,Version);
  internal static string Bundle=Host;

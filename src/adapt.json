@@ -584,12 +584,12 @@
       0,
       254
      ],
-     "{extern void or2_sprite(int);or2_sprite(1);",
+     "{extern void or2_race_sprite(int);or2_race_sprite(1);",
      [
       254,
       284
      ],
-     "or2_sprite(0);}",
+     "or2_race_sprite(0);}",
      [
       284,
       534

@@ -30,15 +30,22 @@ static int studioRequest(const Viewfinder *p,int update,int save){
  return pair->photoResult;
 }
 static float lensClamp(float x,float a,float b){return fminf(b,fmaxf(a,x));}
-static float lensAxis(SDL_GameController *pad,int a){
- float x=SDL_GameControllerGetAxis(pad,a)/32768.f;
- return copysignf(fmaxf(0,(fabsf(x)-.19f)/.81f),x);
+/* Release both components together and clamp diagonals. On entry,
+   focus changes and reset each stick must return to neutral first. */
+static void lensStick(float *x,float *y,int *state,float dead){
+ float r=hypotf(*x,*y);
+ if(r<=dead)*state=0;
+ else if(!*state&&r>=dead+.045f)*state=1;
+ float gain=(*state==1&&r>dead)?(fminf(1,r)-dead)/((1-dead)*r):0;
+ *x*=gain;*y*=gain;
 }
 static int studioLoop(PauseMenu *menu,const char **script){
  memset(&finder,0,sizeof finder);
  finder.slot=split_id==2;finder.view[0]=finder.view[1]=standardView();
  menu->photo=menu->photo_help=1;
  int dirty=1,update=1,save=0,refresh=1,run=1,drag=0;
+ int sticks[2]={-1,-1},mx=0,my=0,focused=1;
+ SDL_FlushEvent(SDL_MOUSEMOTION);
  Uint32 last=SDL_GetTicks();
  for(;;){
    if(dirty){
@@ -75,9 +82,14 @@ static int studioLoop(PauseMenu *menu,const char **script){
             b==SDL_CONTROLLER_BUTTON_DPAD_LEFT?SDLK_LEFT:b==SDL_CONTROLLER_BUTTON_DPAD_RIGHT?SDLK_RIGHT:
             b==SDL_CONTROLLER_BUTTON_BACK?SDLK_TAB:b==SDL_CONTROLLER_BUTTON_RIGHTSTICK?SDLK_h:0;
      }
-     if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)drag=1;
+     if(e.type==SDL_WINDOWEVENT&&(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST||e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)){
+        focused=e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED;drag=0;sticks[0]=sticks[1]=-1;
+     }
+     if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT){
+        drag=1;mx=e.button.x;my=e.button.y;
+     }
      if(e.type==SDL_MOUSEBUTTONUP)drag=0;
-     if(e.type==SDL_MOUSEMOTION&&drag){dx=e.motion.xrel*.003f;dy=e.motion.yrel*.003f;}
+
      if(e.type==SDL_MOUSEWHEEL){finder.index=ZOOM6;delta=e.wheel.y>0?1:-1;}
    }
    if(code==SDLK_ESCAPE)break;
@@ -102,16 +114,34 @@ static int studioLoop(PauseMenu *menu,const char **script){
      refresh=1;
    }
    if(code==SDLK_h||(finder.index==HUD6&&(delta||click))){p->hud^=1;dirty=refresh=update=1;}
-   if(code==SDLK_r||(click&&finder.index==RESET6)){*p=standardView();dirty=refresh=update=1;}
+   if(code==SDLK_r||(click&&finder.index==RESET6)){drag=0;sticks[0]=sticks[1]=-1;*p=standardView();dirty=refresh=update=1;}
    if(click&&finder.index==SAVE6)save=1;
    Uint32 now=SDL_GetTicks();float dt=lensClamp((now-last)*.001f,0,.065f);last=now;
    if(!*script){
+     /* Re-rendering a photo can be much slower than event arrival.
+        Read the latest state once, dropping obsolete motion only. */
+     SDL_PumpEvents();
+     SDL_FlushEvent(SDL_MOUSEMOTION);
+     SDL_FlushEvent(SDL_CONTROLLERAXISMOTION);
+     SDL_FlushEvent(SDL_JOYAXISMOTION);
+     if(!focused||!(SDL_GetWindowFlags(g_win.win)&SDL_WINDOW_INPUT_FOCUS)){
+       drag=0;sticks[0]=sticks[1]=-1;continue;
+     }
+     if(drag){
+       int ax,ay;
+       if(SDL_GetMouseState(&ax,&ay)&SDL_BUTTON_LMASK){
+         dx=(ax-mx)*.003f;dy=(ay-my)*.003f;mx=ax;my=ay;
+       }else drag=0;
+     }
      const Uint8 *keys=SDL_GetKeyboardState(NULL);
      x=keys[SDL_SCANCODE_D]-keys[SDL_SCANCODE_A];z=keys[SDL_SCANCODE_W]-keys[SDL_SCANCODE_S];y=keys[SDL_SCANCODE_E]-keys[SDL_SCANCODE_Q];
      SDL_GameController *pad=g_pad[split_id==2];
-     if(pad){
-       x+=lensAxis(pad,0);z-=lensAxis(pad,1);
-       dx+=lensAxis(pad,2)*dt*1.35f;dy+=lensAxis(pad,3)*dt*1.35f;
+     if(pad&&!wtPad(pad)&&SDL_GameControllerGetAttached(pad)){
+       float v[4];for(int j=0;j<4;j++)v[j]=SDL_GameControllerGetAxis(pad,j)/32768.f;
+       float dead=lensClamp(current.dead*.01f,.22f,.65f);
+       lensStick(v,v+1,sticks,dead);lensStick(v+2,v+3,sticks+1,dead);
+       x+=v[0];z-=v[1];
+       dx+=v[2]*dt*1.35f;dy+=v[3]*dt*1.35f;
        y+=SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)-SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_LEFTSHOULDER);
      }
      float rate=dt*(keys[SDL_SCANCODE_LSHIFT]?14.f:4.f);
