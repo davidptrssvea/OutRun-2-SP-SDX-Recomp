@@ -2,9 +2,17 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## RC6 · Windows x64
+## Wheel Test 21 · Windows x64 · RC6 base
 
-**[Download the RC6 portable kit](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/download/v0.8.0-rc6/SDX-Portable-win64-0.8.0-rc6.zip)** · [Release notes and checksums](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/tag/v0.8.0-rc6)
+Use **SDX-Portable-win64-0.8.0-rc6-wheel21.zip** for driving. Keep your [standard RC6 installation](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/tag/v0.8.0-rc6) separate. Look for **Wheel Test 21** in the wheel log before reporting results.
+
+### New in Wheel Test 21
+
+* **TS-PC Racer** (Thrustmaster 044F:B689) is eligible for force feedback in both Wheel Setup and FFB Lab. Calibrate steering, pedals and buttons manually. New profiles start with output off. Test with low driver strength and confirm that the wheel returns towards centre. Report your driver version and USB ID if the wheel is missing.
+* **Collision force** in **Pause → Force feedback** controls impact feedback for wheels and gamepads from 0 to 100%. Set it to zero to isolate steering and road texture. Apply to save. The audio mixer has a separate crash volume.
+* **T300RS / GT** with optional arcade travel reduces outward forces near the 270° limits. Compare Original and Enhanced at low force, before and after a restart. This is a software stop. It cannot enforce a physical rotation limit.
+
+These changes were tested with simulated devices. Feedback from owners of the actual wheels is welcome.
 
 Extract the entire ZIP into a fresh folder, run **Start.exe** and select your own extracted SDX 1.003 files. Keep your previous installation for comparison. The portable kit includes the launcher, local build tools guide and FFB Lab. The separate FFB Lab download is only for testing a wheel without installing the game.
 
@@ -28,10 +36,10 @@ Open **Pause → Force feedback**. Keep the same driver settings, car, steering 
 
 | Wheel or test | What to try | What changed |
 | --- | --- | --- |
-| MOZA R3 | Compare the same paved bend in Enhanced at the same speed. Then check car selection. | Extra steering load builds with speed and steering, up to 35% on the spring before limits. It fades in a slide. Race strength and road vibration settings stay unchanged. |
+| MOZA R3 | Compare the same paved bend in Enhanced at the same speed. Then check car selection. | The parking spring fades at speed when corner resistance is low. Peak spring load on gripped tarmac is 10% lower than in Test 20. Tyre feel unloads once in a drift. |
 | All wheels | Compare Tyre feel Off and Medium in Enhanced. Check the pull through centre in a long drift. | The tyre load now stays low through centre while the simulated drift target retains more of its travel. |
 | Wall and car contact | Compare a scrape with two separate contacts. Report the side of contact and direction felt. | Enhanced gives distinct wall hits priority over slide cues. Original follows the contact side on a recent confirmed wall or side hit, retaining the board magnitude. |
-| Simucube 3 Pro via Link | Check steering and save the wheel log if output stops. | After a mismatch output stops. Two fresh agreeing samples must arrive within 40 ms. A failed read or timeout cuts output. The race cap remains 5%. |
+| Simucube 3 Pro via Link | Try quick turns. Save the wheel log if output stops. | Mismatches mute output until two fresh samples agree. The wait is up to 100 ms for same-side steering lag and 40 ms otherwise. Samples must be under 40 ms old. A failed read or timeout cuts output. The race cap remains 5%. |
 | Logitech G920 and G923 | Pause and resume four times, then restart a race. Compare the same bend each time. | Simulated tests check the device binding, effect restarts and retained strength across 100 pauses per SDL path. Physical verification is pending. |
 | Thrustmaster T300RS / GT | Follow the calibration steps below. In FFB Lab compare Cartesian X and DirectInput X at the same limit and 10–16% steering. | The test page shows the selected method and limit. Results show the peak command, which is not a torque measurement. |
 
@@ -86,8 +94,8 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 ### One installation, one corner test
 
-1. Download **SDX-Portable-win64-0.8.0-rc6.zip**. Skip the other files for driving. Keep your standard installation separate.
-2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-RC6 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-RC6 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
+1. Download **SDX-Portable-win64-0.8.0-rc6-wheel21.zip**. Skip the other files for driving. Keep your standard installation separate.
+2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-Wheel-21 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-Wheel-21 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
 3. Secure the wheel, use low driver torque and keep the hardware stop within reach. Run **Start.exe**, press **W** and check steering and both pedals with game forces off. Follow calibration with Enter. On the preview screen use **F** to enable game FFB at **5%**, then **Enter** to save. On Fanatec CSL DD check the steering bar, switch with **Tab** if needed, and save once even with an existing profile.
 4. Start Single Player. Open **Pause → Force feedback** and choose **Enhanced**. Leave the mix at 100% and choose **Apply settings**.
 5. Drive a familiar bend, then try **Tyre feel → Medium** at the same speed. Stop if the wheel pulls the wrong way.
@@ -133,11 +141,11 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
 
-**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC6/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-Wheel-21/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
 
 ## Standalone FFB Lab
 
-**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc6.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
+**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc6-wheel21.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
 
 ### First checks
 
@@ -184,7 +192,7 @@ The second binding, **Enter / A (View in race)**, confirms menu selections. Unas
 
 This experimental build includes the RC5 Fix 3 input monitor, calibration and offline setup. It adds a way to feel corner entry and the transition to a slide through the steering spring. It estimates grip from steering, speed and the car's slide angle. The arcade game does not supply individual tyre loads here.
 
-1. Extract **SDX-Portable-win64-0.8.0-rc6.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
+1. Extract **SDX-Portable-win64-0.8.0-rc6-wheel21.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
 2. Under **Pause → Force feedback** choose **Enhanced**, adjust **Tyre feel**, then choose **Apply settings**.
 3. Drive the same bend with **Off** and **Medium** at similar speed. Keep the car, force limit, boost, centring strength and method the same. Compare how the wheel loads up when turning in, how the resistance changes as the car slides and how it settles when you straighten out.
 
@@ -246,7 +254,7 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 
 If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical RS50, R12 and CRP disconnected.
 
-Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies RC6. Keep private paths, full logs, game files and `Local` off GitHub.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 21. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 

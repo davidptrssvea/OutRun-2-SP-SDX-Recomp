@@ -5,7 +5,7 @@ import hashlib, os, re, shutil, subprocess, tempfile, zipfile
 root = Path(__file__).resolve().parent
 listing = root / 'release.lock'
 dist = root / 'dist'
-version = '0.8.0-rc6'
+version = '0.8.0-rc6-wheel21'
 def require(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -51,11 +51,11 @@ def write(kind, files):
     target = dist/(name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for path,data in sorted(files.items()):
-            z.writestr('SDX-RC6/'+path,data)
+            z.writestr('SDX-Wheel-21/'+path,data)
     with zipfile.ZipFile(target) as z:
         require(z.testzip() is None and len(z.infolist())==len(files),'ZIP failed')
         for path,data in files.items():
-            require(z.read('SDX-RC6/'+path)==data,'Member verification failed')
+            require(z.read('SDX-Wheel-21/'+path)==data,'Member verification failed')
     print(target.name,len(files),'entries',target.stat().st_size,'bytes')
     return digest(target.read_bytes())+'  '+target.name+'\n'
 

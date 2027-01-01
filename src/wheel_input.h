@@ -20,7 +20,7 @@ typedef struct {
 static WTProfile wt;
 static char wtGuid[33];
 static int wtActive;
-enum { WT_GENERIC=1, WT_LINK=306, WT_R3=3, WT_R12=12, WT_RS50=50, WT_KD3=303, WT_FANATEC=820, WT_TMX=151, WT_DFGT=299 };
+enum { WT_GENERIC=1, WT_LINK=306, WT_R3=3, WT_R12=12, WT_RS50=50, WT_KD3=303, WT_FANATEC=820, WT_TMX=151, WT_DFGT=299, WT_TSPC=301 };
 static const struct WTDefault {int model; const char *name; int dead,pedal,spring,damper;} wtPresets[]={
  {WT_LINK,"Simucube Link / SC3",1,3,50,45},{WT_GENERIC,"Universal",3,5,70,60},{29,"Logitech G29",2,4,100,100},{920,"Logitech G920",2,4,100,100},
  {923,"Logitech G923",2,4,95,90},{25,"Logitech G25",3,5,100,85},{27,"Logitech G27",3,5,100,85},
@@ -28,7 +28,8 @@ static const struct WTDefault {int model; const char *name; int dead,pedal,sprin
  {248,"Thrustmaster T248",2,4,85,85},{150,"Thrustmaster T150",2,5,90,90},{WT_TMX,"Thrustmaster TMX",2,5,90,90},
  {WT_R3,"MOZA R3",1,3,75,65},{5,"MOZA R5",1,3,70,60},{9,"MOZA R9",1,3,60,55},
  {WT_R12,"MOZA R12",1,3,55,50},{WT_RS50,"Logitech RS50",1,3,65,55},
- {WT_FANATEC,"Fanatec CSL DD / GT DD Pro",1,3,65,60},{WT_KD3,"VelocityOne Race KD3",1,4,75,70}
+ {WT_FANATEC,"Fanatec CSL DD / GT DD Pro",1,3,65,60},{WT_KD3,"VelocityOne Race KD3",1,4,75,70},
+ {WT_TSPC,"Thrustmaster TS-PC Racer",1,4,85,80}
 };
 static const struct WTDefault *wtPreset(int model){
  for(unsigned i=0;i<sizeof wtPresets/sizeof *wtPresets;i++)if(wtPresets[i].model==model)return &wtPresets[i];
@@ -89,6 +90,7 @@ static int wtIdentify(int vid,int pid,const char *name){
  if(wtModelToken(id,"mozar9"))return 9;
  if((vid==0xeb7&&pid==0x20)||strstr(id,"csldd")||strstr(id,"gtddpro"))return WT_FANATEC;
  if(vid==0x044f){
+   if(pid==0xb689)return WT_TSPC;
    if(pid==0xb696||strstr(id,"t248"))return 248;
    if(pid==0xb677||strstr(id,"t150"))return 150;
    if(pid==0xb67f||strstr(id,"tmx"))return WT_TMX;

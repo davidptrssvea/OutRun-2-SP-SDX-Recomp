@@ -1419,7 +1419,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX RC6 / 0.8.0-rc6 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
+    fprintf(stderr,"[wheel] SDX Wheel Test 21 / 0.8.0-rc6-wheel21 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
     for(int i=0;i<SDL_NumJoysticks();i++)if(wtModel(i)==WT_LINK){
         if(!SDL_WasInit(SDL_INIT_HAPTIC))SDL_InitSubSystem(SDL_INIT_HAPTIC);
         break;
@@ -3136,7 +3136,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;}
                 if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;draft.courses=draft.attractAudio=0;}
                 if(page==MIXER){draft.music=defaults.music;draft.motor=defaults.motor;draft.crashVolume=defaults.crashVolume;draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
-                if(page==WHEEL_BASIC)memset(draft.trim,0,sizeof draft.trim);
+                if(page==WHEEL_BASIC){memset(draft.trim,0,sizeof draft.trim);draft.haptic[2]=defaults.haptic[2];}
                 if(page==WHEEL_LAB){
                  draft.output=defaults.output;if(wtKD3Only)draft.output.method=WT_DIRECT;draft.force=defaults.force;draft.vibration=defaults.vibration;
                  draft.haptic[2]=defaults.haptic[2];draft.haptic[3]=defaults.haptic[3];draft.tyreFeel=defaults.tyreFeel;

@@ -218,13 +218,31 @@ static int t300Device(int pid,int axes,int buttons,int hats){
  v.version=SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
  v.type=pid==0xb660?SDL_JOYSTICK_TYPE_UNKNOWN:SDL_JOYSTICK_TYPE_WHEEL;
  v.vendor_id=0x044f;v.product_id=pid;v.naxes=axes;v.nbuttons=buttons;v.nhats=hats;
- v.name=pid==0xb660?"TH8A USB":"T300RS PC preset";
+ v.name=pid==0xb689?"Thrustmaster TS-PC Racer":pid==0xb660?"TH8A USB":"T300RS PC preset";
  int i=SDL_JoystickAttachVirtualEx(&v);assert(i>=0&&SDL_JoystickIsVirtual(i));return i;
 }
 static void key09(int key){
  SDL_Event e;SDL_zero(e);e.type=SDL_KEYDOWN;e.key.state=SDL_PRESSED;e.key.keysym.sym=key;assert(SDL_PushEvent(&e)==1);
 }
+static void tspcTests(void){
+ WTDraft slots[WT_SLOTS],d;char g[33],path[MAX_PATH];
+ int ix=t300Device(0xb689,8,24,1);
+ SDL_Joystick *js=SDL_JoystickOpen(ix);assert(js);wtDeviceGuid(ix,g);assert(wtPath(path,g));
+ wtProfiles(slots,&d,g,8,ix);
+ assert(d.model==WT_TSPC&&!d.stage&&!d.noForce&&!d.p.gain&&!d.p.t300Arc);
+ calibrate(&d,js,NULL);d.p.keys[0]=17;
+ assert(wtSaveAt(g,&d.p,0));wtProfiles(slots,&d,g,8,ix);
+ assert(!d.p.gain&&d.p.keys[0]==17&&d.p.gas==4&&d.p.brake==6);
+ wtCycleOutput(&d);assert(d.p.gain==5&&wtSaveAt(g,&d.p,0));
+ int dup=t300Device(0xb689,8,24,1);
+ wtProfiles(slots,&d,g,8,ix);assert(d.noForce==WT_DUPLICATE&&!d.p.gain);
+ assert(!SDL_JoystickDetachVirtual(dup));
+ wtProfiles(slots,&d,g,8,ix);assert(!d.noForce&&d.p.gain==5&&d.p.keys[0]==17);
+ assert(DeleteFileA(path));SDL_JoystickClose(js);assert(!SDL_JoystickDetachVirtual(ix));
+ puts("PASS WT21 TS-PC Racer off by default, calibration, binding, duplicate rejection and restore");
+}
 static void t300Tests(void){
+ tspcTests();
  WTDraft slots[WT_SLOTS],d;char g[33],path[MAX_PATH];
  for(int i=0;i<4;i++){
   int ix=t300Device(i==0?0xb66f:0xb66e,i==1?5:4,i==2?12:13,i==3?0:1);

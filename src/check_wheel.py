@@ -1,4 +1,4 @@
-"""Exercise RC6 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
+"""Exercise Wheel Test 21 against mock SDL and DirectInput devices. Requires GCC and SDL2 headers.
 Run python src/check_wheel.py with the kit's MinGW bin directory on PATH.
 No SDL library, game files, graphics driver or physical controller required.
 """
@@ -1103,15 +1103,24 @@ static void wt11Tests(void){
   for(int n=0;n<4;n++){
    int enhanced=draft.wheel==FEEL_PHYSICS;
    int count=wtActions(NULL);
-   assert(count==7+enhanced+wtShowDriver+wtShowPreset);
+   assert(count==8+enhanced+wtShowDriver+wtShowPreset);
    assert(wtAction(0)==FF_MODE&&wtAction(1)==FF_STRENGTH);
    assert(wtAction(count-2)==FF_RESET&&wtAction(count-1)==FF_APPLY);
    if(wtShowPreset)assert(wtAction(count-3)==FF_SPIKE);
-   if(wtShowDriver)assert(wtAction(5+enhanced)==FF_DRIVER);
+   assert(wtAction(5+enhanced)==FF_IMPACT);
+   if(wtShowDriver)assert(wtAction(6+enhanced)==FF_DRIVER);
    assert((wtAction(5)==FF_TYRES)==enhanced);
    wtTuneControl(0,n>1,n>1?0:n?1:-1);
    assert(page==WHEEL_BASIC&&draft.wheel==(enhanced?FEEL_ORIGINAL:FEEL_PHYSICS));
   }
+ }
+ for(int mode=0;mode<2;mode++){
+  draft.wheel=mode;row=5+(mode==FEEL_PHYSICS);draft.haptic[2]=9;
+  assert(wtAction(row)==FF_IMPACT);
+  for(int n=0;n<12;n++)wtTuneControl(0,0,-1);
+  assert(!draft.haptic[2]);
+  for(int n=0;n<12;n++)wtTuneControl(0,0,1);
+  assert(draft.haptic[2]==10);
  }
  row=5;draft.wheel=1;draft.tyreFeel=0;wtTuneControl(0,0,1);assert(!draft.tyreFeel);
  draft.wheel=0;for(int n=0;n<6;n++)wtTuneControl(0,0,1);assert(draft.tyreFeel==4);
@@ -1230,6 +1239,71 @@ static void wtRestart(const char *scenario){
  assert(!wtOffer(0,0));
  printf("PASS WT16 R12 across processes / %s / active %d%% / remembered 70%%\n",scenario,wtRaceCap(w));
 }
+static void wt21Tests(void){
+ assert(wtOutputModel(0x044f,0xb689,NULL)==WT_TSPC);
+ assert(!wtOutputModel(0x044f,0xb689,"TS-PC shifter")&&!wtOutputModel(0x044f,0xb65d,"TS-PC Racer"));
+ assert(!wtOutputModel(0x044f,0xb690,"TS-PC Racer")&&!wtOutputModel(0x046d,0xb689,NULL));
+ assert(wtCurveFor(WT_TSPC)==2&&wtNewMethod(WT_TSPC)==WT_ENHANCED);
+ assert(wheelUseX(0x044f,0xb689,1)&&!wheelUseX(0x044f,0xb689,2));
+ for(int d=-1;d<=1;d+=2){
+  for(int fault=0;fault<5;fault++){
+   Wheel *w=native(1);w->model=WT_LINK;wt.steerDead=0;
+   now=0xfffffff0u;axisValue=d*10780;
+   assert(wtNativeSend(w,.2f,now,d*.329f,5,1,now)&&abs(written)==500);
+   axisValue=d*17563;now+=16;
+   for(int j=0;j<=48;j+=8){
+    assert(!wtNativeSend(w,.2f,now+j,d*.329f,5,1,now+j-16)&&!written&&!wheelCut.value);
+   }
+   assert(!acquires);
+   if(fault){
+    if(fault==1)axisValue=-axisValue;
+    if(fault==2)axisValue=0;
+    now+=fault==3?100:52;
+    assert(!wtNativeSend(w,.2f,now,d*.329f,5,1,now-(fault==4?40:0)));
+    assert(wheelCut.value&&!written&&!acquires);
+   }else{
+    now+=56;
+    assert(!wtNativeSend(w,.2f,now,d*.536f,5,1,now)&&!written);
+    assert(!wtNativeSend(w,.2f,now+5,d*.536f,5,1,now)&&!written);
+    assert(wtNativeSend(w,.2f,now+10,d*.536f,5,1,now+10)&&abs(written)==500&&!acquires);
+   }
+   wtHalt(w);
+  }
+  reset(WT_R3,5,1);
+  WheelFrame s={.method=WT_ENHANCED,.source=FEEL_PHYSICS,.race=1,.force=defaults.force,
+     .steering=d*.08f,.r3Load=1,.vibration=defaults.vibration,.car={.speed=150,.gear=2}};
+  memcpy(s.haptic,defaults.haptic,sizeof(s.haptic));
+  s.trim[1]=-10;assert(!wtBend(&s));s.car.speed=0;assert(wtBend(&s)>.99f);
+  s.trim[1]=0;s.car.speed=150;s.car.slide=d*24;s.tyreFeel=2;
+  memset(&feel,0,sizeof feel);feel.gear=2;feel.slide=feel.lastSlide=s.car.slide;
+  WheelForces drift={0};
+  for(int j=0;j<100;j++)drift=raceForces(&s,1000+j*5,.005f,NULL);
+  assert(drift.tyre<0&&drift.spring>.7f&&drift.centre*d<-.24f);
+  s.tyreFeel=0;WheelForces plain=raceForces(&s,1500,.005f,NULL);
+  assert(!plain.tyre&&plain.centre==drift.centre&&plain.spring==drift.spring);
+  memset(&feel,0,sizeof feel);feel.gear=2;s.car.slide=0;s.car.walls=0;s.car.wallSide=d;s.haptic[2]=0;
+  WheelForces flat=raceForces(&s,1505,.005f,NULL);
+  s.car.walls=1;
+  WheelForces muted=raceForces(&s,1510,.005f,NULL);
+  assert(!muted.constant&&!muted.contact&&flat.sine>0&&muted.sine==flat.sine);
+  BoardFeel b={.page=2,.knock=.4f,.sine=.15f};s.source=FEEL_ORIGINAL;s.r3Load=0;
+  assert(!boardForces(&s,&b).constant&&boardForces(&s,&b).sine==.15f);
+  s.haptic[2]=defaults.haptic[2];assert(boardForces(&s,&b).constant<0);
+  Wheel *w=reset(300,5,1);w->control.method=WT_ENHANCED;wt.t300Arc=1080;
+  s.seat[1]=-1;s.steering=d;s.at=now;s.since=now-500;
+  mockBoard=(BoardFeel){.page=-1,.torque=-d,.sine=.8f,.period=40};
+  wheelStep(&s,now);assert(captured[0].constant.level*d>0);
+  mockBoard=(BoardFeel){.page=-1};
+  for(int j=95;j<=100;j++)for(int cap=5;cap<=100;cap+=5){
+   WheelForces force={.race=1,.assist=1,.constant=d,.sine=.7f,.period=40,.damper=1};
+   WTFilter filter={0};float pos=j*.01f*d;
+   WTMix v=wtMix(&filter,300,w->control,&force,pos,now,now,0,.01f*cap,0);
+   assert(v.axis*d<0&&v.axis*d+v.wave<=.00001f&&fabsf(v.axis)+v.wave<=cap*.01f+.00001f);
+  }
+  wt.t300Arc=0;
+ }
+ puts("PASS WT21 TS-PC ID, Link lag and faults, R3 corner, drift and impacts, T300 outward torque and sine");
+}
 static void wt20Tests(void){
  WheelFrame s={.method=WT_ENHANCED,.source=FEEL_PHYSICS,.race=1,.force=defaults.force,
    .vibration=defaults.vibration,.car={.speed=160,.left=0x400,.right=0x400,.gear=2}};
@@ -1239,12 +1313,12 @@ static void wt20Tests(void){
   memset(&feel,0,sizeof feel);feel.gear=2;
   s.r3Load=0;WheelForces base=raceForces(&s,1000,.005f,NULL);base.race=1;
   s.r3Load=1;WheelForces firm=raceForces(&s,1005,.005f,NULL);firm.race=1;
-  assert(firm.spring>1.3f*base.spring&&firm.sine==base.sine&&firm.constant==base.constant);
+  assert(fabsf(firm.spring-1.215f*base.spring)<.00001f&&firm.sine==base.sine&&firm.constant==base.constant);
   WTControl o={.method=WT_ENHANCED,.rotation=270};WTFilter filter={0};
   WTMix before=wtMix(&filter,WT_R3,o,&base,s.steering,1000,1000,0,.5f,0);
   WTMix after=wtMix(&filter,WT_R3,o,&firm,s.steering,1005,1005,0,.5f,0);
   assert(d*after.axis<d*before.axis&&after.wave==before.wave&&fabsf(after.axis)+after.wave<=.50001f);
-  if(d==1)printf("WT20 R3 simulated, 270 deg, 12%% input, 50%% limit: %.3f%% -> %.3f%%\n",100*fabsf(before.axis),100*fabsf(after.axis));
+  if(d==1)printf("WT21 R3 simulated, 270 deg, 12%% input, 50%% limit: %.3f%% -> %.3f%%\n",100*fabsf(before.axis),100*fabsf(after.axis));
   for(int n=0;n<8;n++){
    WheelFrame q=s;
    if(!n)q.car.speed=40;
@@ -1347,8 +1421,8 @@ int main(int argc,char **argv){
     wt16Tests();tyreTests();boostTests();directDriveTests();softwareTests();centringTests();kerbTests();comparisonTests();
     outputTests();
     playback();
-    wt20Tests();
-    int models[]={300,29,920,923,WT_R12,WT_RS50,WT_R3},gains[]={0,5,10,20};
+    wt20Tests();wt21Tests();
+    int models[]={300,29,920,923,WT_R12,WT_RS50,WT_R3,WT_TSPC},gains[]={0,5,10,20};
     int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
     assert(wtIdentify(0x044f,0xb66e,NULL)==300);
     assert(wtIdentify(0x046d,0xc266,NULL)==923);

@@ -20,7 +20,7 @@ static float wtAngle(int model,WTControl o,float position){
 static int wtCurveFor(int model){
  switch(model){
  case 25:case 27:case 29:case 920:case 923:case WT_DFGT:return 1;
- case 300:case 150:case 248:case WT_TMX:return 2;
+ case 300:case 150:case 248:case WT_TMX:case WT_TSPC:return 2;
  case WT_LINK:case WT_R3:case 5:case 9:case WT_R12:case WT_RS50:case WT_KD3:case WT_FANATEC:return 3;
  default:return 0;
  }
@@ -121,8 +121,13 @@ static WTMix wtMix(WTFilter *f,int model,WTControl o,const WheelForces *in,
     user ceiling once. The result remains bounded even at a wave crest. */
  float axis=centre+damper+wtClamp(in->constant);
  if(lock!=0){
-   if(axis*pos>0)axis*=1.f-unit((fabsf(pos)-.90f)*10.f);
+   /* T300 arcade travel: taper outward commands before the stop,
+      including board torque on frames with no spring. Leave room for
+      the vibration crest only when it cannot drive past the stop. */
+   float fade=unit((fabsf(pos)-.90f)*(arcade?20.f:10.f));
+   if(axis*pos>0)axis*=1.f-fade;
    axis+=lock;
+   if(arcade)road-=fade*fmaxf(0,road-fmaxf(0,-copysignf(1,pos)*axis));
  }
  /* At full lock a hit and the end stop can need the same headroom.
     Compress those peaks together, retaining direction and relative texture.
