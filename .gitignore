@@ -178,3 +178,5 @@
 !/src/ffb_lab.c
 !/src/check_ffb_lab.py
 !/src/check_verify.py
+!/src/Updates.cs
+!/src/check_updates.cs

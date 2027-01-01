@@ -366,7 +366,7 @@ extern unsigned sdx_record_end(void);
 extern void sdx_render_sample(void (*marker)(unsigned));
 static int native120(void){
  static int enabled=-1;
- if(enabled<0){const char *v=getenv("OR2_NATIVE120");enabled=v&&!strcmp(v,"1");}
+ if(enabled<0){const char *v=getenv("OR2_NATIVE120");enabled=!v||strcmp(v,"0")!=0;}
  return enabled;
 }
 static void sampleBegin(int cut);

@@ -68,6 +68,7 @@ void or2_tyre_quad(unsigned pool,int begin){
  static GLuint depth;
  static int w,h;
  if(pool!=GVA(0x85be980)+4*0x84)return;
+ if(sampleRecording)sdx_record_marker(begin?3:4);
  if(!begin){
   if(bound){
    glUseProgram(0);glActiveTexture(GL_TEXTURE1);

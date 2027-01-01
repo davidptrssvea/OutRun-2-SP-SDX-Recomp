@@ -131,7 +131,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show){
    SetEnvironmentVariableW(L"OR2_MENU_TEST",*trigger?trigger:NULL);
    int action=menu();
    if(action<0)return warn(L"Kunde inte öppna startmenyn.");
-   if(!action)return 0;
+   if(!action||action==86)return action;
    if(!openSheet())return warn(L"Kunde inte öppna resultatlistan.");
    int result=runSession(action);
    UnmapViewOfFile(sheet);CloseHandle(sheetHandle);sheet=NULL;

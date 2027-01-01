@@ -15,9 +15,12 @@ using System.Drawing.Drawing2D;
 
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
+[assembly: System.Reflection.AssemblyInformationalVersion(Kit.Version)]
 static class Kit {
- internal const string Version="0.8.0-rc6-launcher1";
- internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+ internal const string Version="0.8.0-rc7";
+ internal static readonly string Host=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
+ internal static readonly string Root=Releases.Home(Host,Version);
+ internal static string Bundle=Host;
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),
     Installer=Path.Combine(Data,"portable.version"), Menu=Path.Combine(Bin,"OutRun-Launcher.exe"),
@@ -55,10 +58,10 @@ static class Kit {
     Graphics();
     Status("Verified game files, runtime, settings and graphics driver.");
  }
- static string Hash(string file){
+ internal static string Hash(string file){
     using(var stream=File.OpenRead(file))return Hash(stream);
  }
- static string Hash(Stream stream){
+ internal static string Hash(Stream stream){
     using(var h=SHA256.Create())
         return BitConverter.ToString(h.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
  }
@@ -70,11 +73,11 @@ static class Kit {
     Require(f.StartsWith(dir.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase),"Invalid relative path.");
     return f;
  }
- static void Plain(string file){
+ internal static void Plain(string file){
     if(Directory.Exists(file)||File.Exists(file))
       Require((File.GetAttributes(file)&FileAttributes.ReparsePoint)==0,"Use regular files and folders. Link found at "+file);
  }
- static void PlainTree(string dir){
+ internal static void PlainTree(string dir){
     if(!Directory.Exists(dir))return;
     Plain(dir);
     foreach(var f in Directory.EnumerateFileSystemEntries(dir)){
@@ -185,7 +188,7 @@ static class Kit {
  }
  // Source checks can preview a repair. An installed copy must match on disk.
  internal static int Verify(string dir,string dest,bool allowLineEndings){
-    var rows=File.ReadAllLines(Path.Combine(Root,"game.lock"));
+    var rows=File.ReadAllLines(Path.Combine(Bundle,"game.lock"));
     int n=0,restored=0;
     foreach(string line in rows.OrderBy(x=>x.EndsWith(" Jennifer_VGA")?0:1)){
       string[] col=line.Split(new[]{' '},3);
@@ -221,7 +224,7 @@ static class Kit {
  }
  static string Q(string s){return "\""+s+"\"";}
  sealed class MissingZstd : IOException {}
- internal static void Run(string file,string args,string cwd,Dictionary<string,string> extra=null){
+ internal static int Run(string file,string args,string cwd,Dictionary<string,string> extra=null){
     var info=new ProcessStartInfo(file,args){WorkingDirectory=cwd,UseShellExecute=false,CreateNoWindow=true,
      RedirectStandardOutput=true,RedirectStandardError=true};
     foreach(string name in info.EnvironmentVariables.Keys.Cast<string>().ToArray())
@@ -249,7 +252,9 @@ static class Kit {
       if(proc.ExitCode!=0&&revocationOffline&&Path.GetFileName(file)=="curl.exe")
          throw new IOException("Windows could not reach a certificate revocation server (0x80092013). Run Prepare-Offline.cmd. If the error repeats, open Local\\Download-tools.html and follow the manual steps.");
       if(proc.ExitCode!=0&&missingZstd&&Path.GetFileName(file)=="tar.exe")throw new MissingZstd();
+      if(file==Menu&&proc.ExitCode==86)return 86;
       Require(proc.ExitCode==0,Path.GetFileName(file)+" failed ("+proc.ExitCode+"). Check Local\\setup.log for details.");
+      return 0;
     }
  }
  // Some Windows tar builds need an external zstd filter. Use a verified,
@@ -305,7 +310,7 @@ static class Kit {
     return false;
  }
  static IEnumerable<string[]> RequiredPackages(){
-    foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
+    foreach(string row in File.ReadAllLines(Path.Combine(Bundle,"packages.lock"))){
        var col=row.Split(' ');string name=col[1];
        Require(name.Length>0&&name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c))&&
                col[0].Length==64&&col[0].All(Uri.IsHexDigit),"Invalid package entry.");
@@ -377,7 +382,7 @@ static class Kit {
  }
  static void Tools(string work,string cache){
     string tar=Path.Combine(Environment.SystemDirectory,"tar.exe"),zstd=null;
-    foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
+    foreach(string row in File.ReadAllLines(Path.Combine(Bundle,"packages.lock"))){
       var col=row.Split(' ');string name=col[1];
       Require(name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c)),"Invalid package name.");
       Status("Preparing "+name.Substring(17).Split('-')[0]);
@@ -421,7 +426,7 @@ static class Kit {
  }
  // Keep rollback copies on the same volume. Never clean a recovery directory
  // if a locked file prevents restoring it. The installer owns only game.lock paths.
- internal static void Commit(string work,string staging,string newBin,bool repair,int screen,ref bool keep){
+ internal static void Commit(string work,string staging,string newBin,bool repair,int screen,ref bool keep,string targetVersion){
     string previous=Path.Combine(work,"old-bin"), undo=Path.Combine(work,"undo");
     var rollback=new Stack<Action>();
     Directory.CreateDirectory(undo);
@@ -438,9 +443,9 @@ static class Kit {
       }
     };
     string cmd=Path.Combine(work,"launch.cmd");
-    Save(cmd,File.ReadAllText(Path.Combine(Root,@"src\single.cmd")).Replace("\r\n","\n").Replace("\n","\r\n"));
+    Save(cmd,File.ReadAllText(Path.Combine(Bundle,@"src\single.cmd")).Replace("\r\n","\n").Replace("\n","\r\n"));
     string display=Path.Combine(work,"display.txt"),version=Path.Combine(work,"portable.version");
-    Save(display,screen.ToString());Save(version,Version);
+    Save(display,screen.ToString());Save(version,targetVersion);
     Directory.CreateDirectory(Path.GetDirectoryName(Game));
     foreach(string d in new[]{"rankingdata","recordedata"})
       Directory.CreateDirectory(Path.Combine(Data,"test","disk1",d));
@@ -450,7 +455,7 @@ static class Kit {
         rollback.Push(()=>Directory.Move(Game,staging));
       }else if(repair){
         PlainTree(Game);
-        foreach(var line in File.ReadLines(Path.Combine(Root,"game.lock"))){
+        foreach(var line in File.ReadLines(Path.Combine(Bundle,"game.lock"))){
           string[] fields=line.Split(new[]{' '},3);
           string target=Child(Game,fields[2]);
           if(!File.Exists(target)||Hash(target)!=fields[0])put(Child(staging,fields[2]),target);
@@ -476,7 +481,7 @@ static class Kit {
       throw;
     }
  }
- internal static void Install(string input,string cache,int screen,int style,int res,int hz){
+ internal static void Install(string input,string cache,int screen,int style,int res,int hz,string targetVersion=Version){
     if(cache==null&&Directory.Exists(Offline)){
       Plain(Offline);cache=Offline;Report("Using Offline beside Start.exe. Downloads disabled.");
     }
@@ -494,7 +499,7 @@ static class Kit {
       Tools(work,cache);
       string tool=Path.Combine(work,@"mingw64\bin\python.exe");
       Status("Building from your dump. This can take several minutes.");
-      Run(tool,"-IBu "+Q(Path.Combine(Root,@"src\build.py"))+" "+Q(Path.Combine(staging,"Jennifer_VGA"))+" "+Q(work),work);
+      Run(tool,"-IBu "+Q(Path.Combine(Bundle,@"src\build.py"))+" "+Q(Path.Combine(staging,"Jennifer_VGA"))+" "+Q(work),work);
       Snapshot();
       if(File.Exists(Ini)){
         string old=File.ReadAllText(Ini);
@@ -509,7 +514,7 @@ static class Kit {
         Require(Directory.GetFileSystemEntries(Bin).All(f=>File.Exists(f)&&names.Contains(Path.GetFileName(f))),
           @"Keep personal files outside Local\win64. Move extra items before upgrading.");
       }
-      Commit(work,staging,newBin,source!=Game||restored>0,screen,ref keep);
+      Commit(work,staging,newBin,source!=Game||restored>0,screen,ref keep,targetVersion);
     }finally{if(!keep)Clean(work);}
     Status("Ready to drive");
  }
@@ -523,6 +528,8 @@ static class Start {
    SetProcessDpiAwarenessContext(new IntPtr(-4));
    Application.EnableVisualStyles();
    Kit.CheckRoot();
+   int forwarded;
+   if(Releases.Forward(args,out forwarded))return forwarded;
    using(var guard=new Mutex(false,@"Local\SDXPortableSetup")){
     if(!guard.WaitOne(0))throw new IOException("Close the running game or setup and try again.");
     try{
@@ -563,7 +570,14 @@ static class Start {
  internal static Dictionary<string,string> ScreenEnv(){
   return new Dictionary<string,string>{{"OR2_SCREEN",Kit.Number(Kit.Monitor,0).ToString()}};
  }
- internal static void Launch(){Kit.Graphics();Kit.Run(Kit.Menu,"",Kit.Data,ScreenEnv());}
+ internal static void Launch(){
+  Kit.Graphics();
+  var env=ScreenEnv();env["SDX_UPDATES"]="1";
+  Releases.Background();
+  while(Kit.Run(Kit.Menu,"",Kit.Data,env)==86){
+   if(UpdateWindow.Open())return;
+  }
+ }
  internal static string Test(){
   Kit.Graphics();
   string dir=Path.Combine(Kit.Data,"qaMenu");

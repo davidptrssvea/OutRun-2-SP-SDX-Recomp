@@ -5,7 +5,7 @@ import hashlib, os, re, shutil, subprocess, tempfile, zipfile
 root = Path(__file__).resolve().parent
 listing = root / 'release.lock'
 dist = root / 'dist'
-version = '0.8.0-rc6-wheel21'
+version = '0.8.0-rc7'
 def require(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -51,11 +51,11 @@ def write(kind, files):
     target = dist/(name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for path,data in sorted(files.items()):
-            z.writestr('SDX-Wheel-21/'+path,data)
+            z.writestr('SDX-RC7/'+path,data)
     with zipfile.ZipFile(target) as z:
         require(z.testzip() is None and len(z.infolist())==len(files),'ZIP failed')
         for path,data in files.items():
-            require(z.read('SDX-Wheel-21/'+path)==data,'Member verification failed')
+            require(z.read('SDX-RC7/'+path)==data,'Member verification failed')
     print(target.name,len(files),'entries',target.stat().st_size,'bytes')
     return digest(target.read_bytes())+'  '+target.name+'\n'
 
@@ -87,12 +87,12 @@ if __name__=='__main__':
         tree=Path(d)
         # Rebuild from the approved text in an empty location. Do not copy
         # any existing EXE, compiled game, executable resource or game data.
-        for f in ('Kit.cs','Setup.cs','portable_path.h','entry.c'):
+        for f in ('Kit.cs','Setup.cs','Updates.cs','portable_path.h','entry.c'):
             (tree/f).write_bytes(files['src/'+f])
         csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         subprocess.run([csc,'/noconfig','/nologo','/target:winexe','/platform:x64','/optimize+',
                         '/codepage:65001','/out:SetupHost.exe','/r:System.dll','/r:System.Core.dll',
-                        '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','Kit.cs','Setup.cs'],
+                        '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.IO.Compression.dll','/r:System.Runtime.Serialization.dll','/r:System.Xml.dll','Kit.cs','Setup.cs','Updates.cs'],
                        cwd=tree,check=True)
         compiler = os.environ.get('SDX_GCC') or shutil.which('gcc.exe')
         require(compiler and Path(compiler).is_file(),
@@ -104,4 +104,16 @@ if __name__=='__main__':
         for f in ('Start.exe','SetupHost.exe'):
             files[f]=(tree/f).read_bytes()
     sums+=write('Portable-win64',files)
+    with tempfile.TemporaryDirectory() as d:
+        tree=Path(d)
+        (tree/'game.lock').write_bytes(files['game.lock'])
+        for f in ('Kit.cs','Setup.cs','Updates.cs','check_updates.cs'):
+            (tree/f).write_bytes(files['src/'+f])
+        subprocess.run([csc,'/noconfig','/nologo','/target:exe','/platform:x64','/optimize+',
+                        '/codepage:65001','/out:UpdateChecks.exe','/main:UpdateChecks','/r:System.dll',
+                        '/r:System.Core.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll',
+                        '/r:System.IO.Compression.dll','/r:System.Runtime.Serialization.dll','/r:System.Xml.dll',
+                        'Kit.cs','Setup.cs','Updates.cs','check_updates.cs'],cwd=tree,check=True)
+        subprocess.run([tree/'UpdateChecks.exe',dist/('SDX-Portable-win64-'+version+'.zip')],
+                       cwd=tree,check=True,timeout=60)
     (dist/('SHA256SUMS-'+version+'.txt')).write_text(sums,encoding='ascii')

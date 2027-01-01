@@ -91,7 +91,9 @@ static void sampleBegin(int cut){
  memset(samples[sampleSlot].heads,0xff,sizeof samples[sampleSlot].heads);
 }
 static void sampleMarker(unsigned m){
- if(m==2)coastDraw(1);else or2_sprite(m);
+ if(m==2)coastDraw(1);
+ else if(m==3||m==4)or2_tyre_quad(GVA(0x85be980)+4*0x84,m==3);
+ else or2_sprite(m);
 }
 static int sampleMake(void){
  if(!samples[sampleSlot].n||!or2_target||!flow.mid)return 0;

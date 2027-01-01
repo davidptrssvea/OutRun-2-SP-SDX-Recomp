@@ -1,7 +1,7 @@
 @echo off
 setlocal DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
-"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /noconfig /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:SetupHost.exe /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll src\Kit.cs src\Setup.cs
+"%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /noconfig /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /out:SetupHost.exe /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.Runtime.Serialization.dll /r:System.Xml.dll src\Kit.cs src\Setup.cs src\Updates.cs
 if errorlevel 1 exit /b 1
 if not defined SDX_GCC set "SDX_GCC=gcc.exe"
 for %%G in ("%SDX_GCC%") do if exist "%%~fG" set "PATH=%%~dpG;%PATH%"

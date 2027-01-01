@@ -67,7 +67,19 @@ static void sunset_drive(HDC d){
 }
 enum { START, SPLIT, PROFILES, EDIT_NAME, STANDINGS };
 static int sub,row,vertical,keyboard,pads,bad,custom,focus,bestFive;
-/* The footer is separate from row selection. Nothing is fetched at startup. */
+/* Release checks belong to the portable host. */
+static int updateReady,updateHover,canUpdate;
+static void updateLabel(HDC d){
+ COLORREF key=updateHover?WHITE:updateReady?GOLD:ICE;
+ POINT flag[]={{962,30},{1220,30},{1195,80},{937,80}};
+ polyInk(d,flag,4,NAVY);
+ POINT tab[]={{955,30},{962,30},{937,80},{930,80}};
+ polyInk(d,tab,4,updateReady?PINK:ICE);
+ pause_fill(d,974,42,37,26,key);
+ label(d,981,44,16,1,NAVY,L"F3");
+ label(d,1026,42,20,1,key,updateReady?L"Update ready":L"Updates");
+}
+
 static int coffeeHover,coffeeFailed;
 static int coffeeHit(int x,int y){
  return sub==START&&x>=587&&x<900&&y>=669&&y<711;
@@ -278,6 +290,7 @@ static void draw(HDC d){
    sub==SPLIT?(row==3?L"← →   Best of 3 or 5     /     A   Start cup":row==2?L"One race with a rematch option":L"Choose the layout and controls"):
    sub==EDIT_NAME?L"Type a name or choose letters.  _   Space":
    sub==PROFILES?(row==3?L"Shared records are kept separately":L"← →   Select driver     /     A   Rename"):L"";
+ if(sub==START&&updateHover)hint=L"Check for new releases on GitHub";
  if(sub==START&&coffeeHover)hint=L"Help cover subscriptions and coding time.";
  if(sub==START&&coffeeFailed)hint=L"Visit ko-fi.com/sveakungen in your browser.";
  if(bad)hint=keyboard?L"Connect a gamepad for Player 1.":L"Connect two pads or choose Keyboard.";
@@ -289,7 +302,7 @@ static void draw(HDC d){
  else if(wtActive)swprintf(s,128,L"WHEEL   /   P%d   /   GAME FFB OFF",sub==SPLIT&&!keyboard?wt.seat+1:1);
  else swprintf(s,128,L"W    /    WHEEL SETUP");
  label(d,955,678,18,0,ICE,s);
- if(sub==START)coffeeLabel(d);
+ if(sub==START){coffeeLabel(d);if(canUpdate)updateLabel(d);}
 }
 static SDL_GameController *device[8];
 static void scan(void){
@@ -410,7 +423,14 @@ static int menu(void){
  static int first=1;
  if(first&&probe)script=getenv("OR2_LAUNCH_TEST");
  first=0;
+ canUpdate=getenv("SDX_UPDATES")!=NULL;
+ Uint32 nextCheck=SDL_GetTicks();
  while(action==-1){
+   if(canUpdate&&sub==START&&SDL_TICKS_PASSED(SDL_GetTicks(),nextCheck)){
+     int available=GetFileAttributesW(L"update.available")!=INVALID_FILE_ATTRIBUTES;
+     if(available!=updateReady){updateReady=available;dirty=1;}
+     nextCheck=SDL_GetTicks()+1500;
+   }
    if(dirty){
      draw(d);GdiFlush();SDL_UpdateTexture(tex,NULL,pixels,3840*4);
      SDL_RenderClear(renderer);SDL_RenderCopy(renderer,tex,NULL,NULL);SDL_RenderPresent(renderer);dirty=0;
@@ -428,7 +448,7 @@ static int menu(void){
    else if((e.type==SDL_JOYDEVICEADDED||e.type==SDL_JOYDEVICEREMOVED)&&wtActive&&*wt.box){scan();dirty=1;}
    else if(wtBoxEvent(&e))continue;
    else if(e.type==SDL_WINDOWEVENT&&(e.window.event==SDL_WINDOWEVENT_LEAVE||e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)){
-     coffeeHover=0;dirty=1;
+     coffeeHover=updateHover=0;dirty=1;
    }
    else if(e.type==SDL_WINDOWEVENT&&e.window.event==SDL_WINDOWEVENT_EXPOSED)dirty=1;
    else if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED){scan();dirty=1;}
@@ -441,6 +461,7 @@ static int menu(void){
      SDL_Keycode b=e.key.keysym.sym;
      k=b==SDLK_DOWN?'D':b==SDLK_UP?'U':b==SDLK_LEFT?'L':b==SDLK_RIGHT?'R':b==SDLK_RETURN||b==SDLK_KP_ENTER||b==SDLK_SPACE?'E':b==SDLK_ESCAPE?'Q':0;
      if(b==SDLK_F2&&sub==START&&!(e.key.keysym.mod&(KMOD_CTRL|KMOD_ALT|KMOD_GUI|KMOD_SHIFT))){coffeeLink();dirty=1;continue;}
+     if(canUpdate&&sub==START&&b==SDLK_F3&&!e.key.repeat){action=86;break;}
      if(b==SDLK_w&&sub==START){row=3;k='E';}
      if(sub==EDIT_NAME){
        if(b==SDLK_BACKSPACE)k='X';
@@ -459,6 +480,9 @@ static int menu(void){
    }else if(e.type==SDL_MOUSEMOTION||e.type==SDL_MOUSEBUTTONDOWN){
      int click=e.type==SDL_MOUSEBUTTONDOWN;
      int x=(click?e.button.x:e.motion.x)/3,y=(click?e.button.y:e.motion.y)/3;
+     int u=canUpdate&&sub==START&&x>=945&&x<1210&&y>=30&&y<80;
+     if(updateHover!=u){updateHover=u;dirty=1;}
+     if(u&&click&&e.button.button==SDL_BUTTON_LEFT){action=86;break;}
      int hover=coffeeHit(x,y);
      if(hover!=coffeeHover){coffeeHover=hover;dirty=1;}
      if(click&&hover&&e.button.button==SDL_BUTTON_LEFT){coffeeLink();dirty=1;continue;}
@@ -467,7 +491,8 @@ static int menu(void){
      if(click&&i>=0&&e.button.button==SDL_BUTTON_LEFT)k='E';
      if(click&&e.button.button==SDL_BUTTON_RIGHT)k='Q';
    }
-   if(k){coffeeHover=coffeeFailed=0;action=choose(k);dirty=1;}
+   if(k=='Z'&&probe&&canUpdate&&sub==START){action=86;break;}
+   if(k){updateHover=coffeeHover=coffeeFailed=0;action=choose(k);dirty=1;}
    if(action==3){
      wtBoxClose();
      int r=wtSetup(d,renderer,tex,pixels);

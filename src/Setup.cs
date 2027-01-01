@@ -66,7 +66,7 @@ static class GameFolder {
 }
 
 sealed class Setup:Form {
- readonly Color night=Color.FromArgb(14,17,45), ice=Color.FromArgb(107,231,245),
+ static readonly Color night=Color.FromArgb(14,17,45), ice=Color.FromArgb(107,231,245),
   gold=Color.FromArgb(255,210,76), pink=Color.FromArgb(255,79,122), tile=Color.FromArgb(34,40,78);
  readonly TextBox path=new TextBox();
  readonly ComboBox display=new ComboBox(), preset=new ComboBox(), resolution=new ComboBox(), rate=new ComboBox();
@@ -137,7 +137,7 @@ sealed class Setup:Form {
   Choices(display,"DISPLAY",34,214,Screen.AllScreens.Select((s,i)=>(i+1)+"   /   "+s.Bounds.Width+" x "+s.Bounds.Height).ToArray(),Kit.Number(Kit.Monitor,0));
   Choices(preset,"PROFILE",263,206,new[]{"Arcade Original","Arcade Plus","Deluxe","Sunset Edition"},Read("coast",2));
   Choices(resolution,"INTERNAL SIZE",484,175,new[]{"1280 x 720","1600 x 900","1920 x 1080","2560 x 1440","3200 x 1800","3840 x 2160","2560 x 1080","3440 x 1440","3840 x 1600","3840 x 1080","5120 x 1440"},Read("resolution",2));
-  Choices(rate,"REFRESH",674,112,new[]{"60 Hz","120 Hz"},Read("frame_rate",60)==120?1:0);
+  Choices(rate,"REFRESH",674,112,new[]{"60 Hz","120 Hz 3D"},Read("frame_rate",60)==120?1:0);
   LabelAt(new Label(),"03    INPUT CHECK     /     PRESS A BUTTON OR AN ARROW KEY",34,371,760,24,gold,14);
   LabelAt(pad,"",34,403,752,32,Color.White,15);
   LabelAt(status,"",34,451,752,61,ice,15);
@@ -145,7 +145,8 @@ sealed class Setup:Form {
   restore=ActionAt("Restore settings",229,529,166,tile,()=>Work(()=>Kit.Restore(),"Settings restored.",true));
   bench=ActionAt("Run benchmark",407,529,173,tile,()=>Go(true));
   play=ActionAt("Save & play",593,529,193,ice,()=>Go(false,true));
-  LabelAt(new Label(),"Open game settings in Sveakungen Arcade    /    Shift + Start.exe outside Arcade",34,597,750,29,Color.FromArgb(175,189,222),14);
+  LabelAt(new Label(),"Hold Shift when opening Start.exe to return to setup.",34,597,520,29,Color.FromArgb(175,189,222),14);
+  ActionAt("Check for updates",593,590,193,tile,()=>{if(UpdateWindow.Open())Close();});
   timer.Interval=90;timer.Tick+=(s,e)=>Input();timer.Start();
   FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
   FormClosed+=(s,e)=>timer.Dispose();
@@ -178,6 +179,7 @@ sealed class Setup:Form {
   foreach(Control c in Controls)if(!(c is Label))c.Enabled=false;
   try{
    await Task.Run(task);
+   if(Releases.Installed){busy=false;Close();return;}
    if(done.Length>0)status.Text=done;
    if(reload){
     display.SelectedIndex=Math.Max(0,Math.Min(display.Items.Count-1,Kit.Number(Kit.Monitor,0)));
@@ -185,8 +187,8 @@ sealed class Setup:Form {
    }
   }catch(Exception e){status.ForeColor=pink;status.Text=e.Message;Kit.Report(e.ToString());}
   finally{
-   foreach(Control c in Controls)c.Enabled=true;
-   busy=false;UpdateButtons();timer.Start();
+   busy=false;
+   if(!IsDisposed){foreach(Control c in Controls)c.Enabled=true;UpdateButtons();timer.Start();}
   }
  }
  void Input(){
@@ -202,7 +204,10 @@ sealed class Setup:Form {
   pad.Text=String.IsNullOrEmpty(t)?"Wheel setup    /    Press W in the game menu after installation":t;
  }
  protected override void OnPaint(PaintEventArgs e){
-  base.OnPaint(e);Graphics g=e.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;
+  base.OnPaint(e);Banner(e.Graphics,scale,"OutRun 2 SP");
+ }
+ internal static void Banner(Graphics g,float scale,string title){
+  g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;
   using(var sky=new LinearGradientBrush(new Rectangle(0,0,820,130),Color.FromArgb(78,36,153),pink,90f))g.FillRectangle(sky,0,0,820,130);
   using(var sun=new SolidBrush(gold))for(int y=0;y<88;y++)if(y<52||y%8<5){
     float w=(float)Math.Sqrt(48*48-(y-48)*(y-48));g.FillRectangle(sun,648-w,y+9,w*2,1.3f);
@@ -222,9 +227,9 @@ sealed class Setup:Form {
    }
   }
   int j=0;foreach(Color c in new[]{pink,gold,Color.White})using(var stripe=new Pen(c,6))g.DrawLine(stripe,525+11*j,0,439+11*j++,132);
-  using(var a=new SolidBrush(ice))using(var b=new SolidBrush(pink))using(var f=Face(14,true))using(var big=new Font("Segoe UI",39,FontStyle.Bold|FontStyle.Italic,GraphicsUnit.Pixel)){
+  using(var a=new SolidBrush(ice))using(var b=new SolidBrush(pink))using(var f=new Font("Segoe UI",14,FontStyle.Bold,GraphicsUnit.Pixel))using(var big=new Font("Segoe UI",39,FontStyle.Bold|FontStyle.Italic,GraphicsUnit.Pixel)){
     g.FillRectangle(a,0,130,820,3);g.DrawString("S D X     /     P O R T A B L E      +      "+Kit.Version,f,a,31,18);
-    g.DrawString("OutRun 2 SP",big,b,31,47);g.DrawString("OutRun 2 SP",big,Brushes.White,29,44);
+    g.DrawString(title,big,b,31,47);g.DrawString(title,big,Brushes.White,29,44);
   }
  }
 }

@@ -1,9 +1,6 @@
-# Experimental 120 Hz geometry rendering
+# 120 Hz 3D in RC7
 
-Use a local build from this branch. Start the launcher with
-`OR2_NATIVE120=1` in its environment, choose **120 Hz 3D** under
-**Frame rate** and apply. Clear the variable at launch to use RC6's
-optical mode again. Existing 60 and 120 Hz settings files still work.
+Choose **120 Hz 3D** under **Frame rate** and apply. Existing 60 and 120 Hz settings files still work.
 The test assumes the NVIDIA compatibility OpenGL path with GL 4.5,
 DXGI presentation and a display reporting at least 119 Hz.
 Use TAA or SMAA. Active DLAA currently keeps the game at 60 Hz.
@@ -42,7 +39,7 @@ The final solo TAA pass can sample the original full-resolution
 ## Verification
 
 Use the hidden driving probe with OR2_PROBE, OR2_QA_CFG, OR2_TEST,
-OR2_DRIVE and OR2_NATIVE120 enabled. Set OR2_MOTION_LOG to a separate CSV
+and OR2_DRIVE enabled. Set OR2_MOTION_LOG to a separate CSV
 for each seat and save stderr beside it with the same stem and a .log
 extension. Keep the two seats on the same pair identifier. Use OR2_FULL
 in split tests. For identical test lengths set OR2_EXIT_PACKET to

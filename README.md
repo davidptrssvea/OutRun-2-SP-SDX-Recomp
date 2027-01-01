@@ -2,9 +2,22 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## Wheel Test 21 · Windows x64 · RC6 base
+## RC7 · Windows x64
 
-Use **SDX-Portable-win64-0.8.0-rc6-wheel21.zip** for driving. Keep your [standard RC6 installation](https://github.com/davidptrssvea/OutRun-2-SP-SDX-Recomp/releases/tag/v0.8.0-rc6) separate. Look for **Wheel Test 21** in the wheel log before reporting results.
+Download **SDX-Portable-win64-0.8.0-rc7.zip** to play. See [First drive](#first-drive) for setup.
+
+* **120 Hz 3D** draws an extra 3D view between arcade ticks in Single Player and both Split Screen layouts. Physics and input stay at 60 Hz. Select 120 Hz 3D and TAA or SMAA on a compatible display. Active DLAA stays at 60 Hz. [How it works](NATIVE120.md)
+* **Tyre smoke** fades at road intersections. Opaque lighting and shadows run before the smoke blends into the scene.
+* **Verify** can restore shader line endings in the installation copy when the result matches the original checksum exactly.
+* **Wheel Test 21** adds TS-PC Racer support and changes for Simucube Link, MOZA R3 and T300RS. The wheel log retains the Wheel Test 21 identifier.
+
+### Updating the portable kit
+
+**Coming from RC6?** Close the game and back up your installation. Copy the contents of the extracted SDX-RC7 folder beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose **Upgrade**. This first upgrade is manual because RC6 has no built-in updater.
+
+**From RC7 onward**, open **F3 / Updates** in the start menu or **Check for updates** in setup. The launcher checks GitHub for standard releases and RCs once a day. Wheel tests and other experimental tags are skipped. The check sends no game files, local paths or profiles. You can turn it off. A kit with an Offline folder skips automatic checks.
+
+Open the release notes or select **Download and install**. The updater checks the package against GitHub’s SHA-256, builds from your local game files and activates the new version after a successful install. Settings and records stay in Local. Reopen the same Start.exe when prompted. Keep the SDX-Updates folder with the kit. A future release that changes the game manifest requires a separate install.
 
 ### New in Wheel Test 21
 
@@ -21,8 +34,6 @@ Race solo or play local split screen, horizontal or vertical. Try a Versus Cup w
 ### RC6 launcher update 1
 
 The start menu now has an optional **Support my work on Ko-fi** link. Press **F2** or click the cup to open [Ko-fi](https://ko-fi.com/sveakungen) in your browser. Support helps cover software subscriptions and development time. Gameplay, wheel support and audio are unchanged.
-
-Already on RC6? This update is optional. Close the game, back up your installation and copy the new SDX-RC6 folder contents beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose **Upgrade** to rebuild using your existing local game files. The installed version in Local/portable.version will be **0.8.0-rc6-launcher1**.
 
 ### New in RC6
 
@@ -94,8 +105,8 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 ### One installation, one corner test
 
-1. Download **SDX-Portable-win64-0.8.0-rc6-wheel21.zip**. Skip the other files for driving. Keep your standard installation separate.
-2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-Wheel-21 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-Wheel-21 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
+1. Download **SDX-Portable-win64-0.8.0-rc7.zip**. Skip the other files for driving. Keep a backup before upgrading.
+2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-RC7 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-RC7 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
 3. Secure the wheel, use low driver torque and keep the hardware stop within reach. Run **Start.exe**, press **W** and check steering and both pedals with game forces off. Follow calibration with Enter. On the preview screen use **F** to enable game FFB at **5%**, then **Enter** to save. On Fanatec CSL DD check the steering bar, switch with **Tab** if needed, and save once even with an existing profile.
 4. Start Single Player. Open **Pause → Force feedback** and choose **Enhanced**. Leave the mix at 100% and choose **Apply settings**.
 5. Drive a familiar bend, then try **Tyre feel → Medium** at the same speed. Stop if the wheel pulls the wrong way.
@@ -141,11 +152,11 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
 
-**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-Wheel-21/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC7/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
 
 ## Standalone FFB Lab
 
-**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc6-wheel21.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
+**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc7.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
 
 ### First checks
 
@@ -192,7 +203,7 @@ The second binding, **Enter / A (View in race)**, confirms menu selections. Unas
 
 This experimental build includes the RC5 Fix 3 input monitor, calibration and offline setup. It adds a way to feel corner entry and the transition to a slide through the steering spring. It estimates grip from steering, speed and the car's slide angle. The arcade game does not supply individual tyre loads here.
 
-1. Extract **SDX-Portable-win64-0.8.0-rc6-wheel21.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
+1. Extract **SDX-Portable-win64-0.8.0-rc7.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
 2. Under **Pause → Force feedback** choose **Enhanced**, adjust **Tyre feel**, then choose **Apply settings**.
 3. Drive the same bend with **Off** and **Medium** at similar speed. Keep the car, force limit, boost, centring strength and method the same. Compare how the wheel loads up when turning in, how the resistance changes as the car slides and how it settles when you straighten out.
 
@@ -262,7 +273,7 @@ Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, ru
 
 V-Sync is on by default. To change it while playing, choose **Pause → Graphics → V-Sync → Apply settings**. In Split Screen, choose **Pause → Frame rate & benchmark → V-Sync → Apply settings**. One setting controls both views. The choice is saved in `Local/OutRun.ini` as `vsync=1` (on) or `vsync=0` (off). No restart is required.
 
-For a 60 Hz display, start with **Frame rate 60 Hz** and **V-Sync On**. The frame limit sets the target speed. V-Sync asks OpenGL or DXGI to present at the display refresh. If tearing persists, check the refresh rate in Windows and let the application control sync in the graphics driver profile for `Local/win64/or2.exe`. The start menu and launcher use separate executables. To see the experimental 120 Hz output, select a display mode of at least 120 Hz.
+For a 60 Hz display, start with **Frame rate 60 Hz** and **V-Sync On**. The frame limit sets the target speed. V-Sync asks OpenGL or DXGI to present at the display refresh. If tearing persists, check the refresh rate in Windows and let the application control sync in the graphics driver profile for `Local/win64/or2.exe`. The start menu and launcher use separate executables. To see 120 Hz 3D output, select a display mode of at least 120 Hz.
 
 This build includes the graphics and wheel changes below. The optional NVIDIA bridge remains a local add-on. Use a fresh folder and keep your previous installation until you have tested your display.
 
