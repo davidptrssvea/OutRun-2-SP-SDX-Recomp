@@ -104,7 +104,9 @@ static void coastHistory(void){
 static int initSoftTiles(void);
 static int receiversStart(GLuint depth);
 static void receiversEnd(void);
+static GLuint tyreProgram(void);
 static void coastPrepare(void){
+ tyreProgram();
  dlInit();
  const int *opt=current.advanced;
  if(coast.status||!(current.fx[5]>=2||opt[0]||opt[1]||opt[2]||opt[3]))return;
@@ -153,7 +155,7 @@ static GLuint sceneDepthTexture(void){
  return name;
 }
 static GLuint sceneDepth(void){return split_id?sceneDepthTexture():0;}
-/* Depth describes the opaque scene. Apply occlusion and shadows before
+/* Depth describes the opaque scene. Apply reflections, occlusion and shadows before
    blending smoke, but still antialias and grade the complete image. */
 static GLuint shadedTarget;
 static unsigned shadedFrame=~0u;
@@ -206,7 +208,7 @@ static int coastPass(int n,int dst,GLuint target,int src,int aux,int glow){
  int mapped=!shaded&&opt[1]&&sunMap.frame==g_frame&&sunMap.draws&&target==sunMap.target;
  glUniform4f(glGetUniformLocation(p,"light"),solids?0:a[4]*.083f*or2_sun,solids?0:a[6]*.09f*or2_bloom,solids?0:a[7],mapped?1.f:0.f);
  if(n==2&&mapped){glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,sunMap.tex);}
- glUniform4f(glGetUniformLocation(p,"advanced"),solids?0:opt[0]*.165f,mapped?1.f/sunMap.size:0,
+ glUniform4f(glGetUniformLocation(p,"advanced"),shaded?0:opt[0]*.165f,mapped?1.f/sunMap.size:0,
               .21f*opt[2]+.12f,coast.valid);
  glBegin(GL_QUADS);glVertex2f(-1,-1);glVertex2f(1,-1);glVertex2f(1,1);glVertex2f(-1,1);glEnd();
  return 1;
@@ -289,7 +291,7 @@ static void coastDraw(int solids){
     which writes into the framebuffer that owns the depth attachment. */
  int directDepth=!split_id&&!solids&&taa&&native120()&&current.refresh&&
                  or2_w==3840&&or2_h==2160;
- coastDepth=directDepth?sceneDepthTexture():(taa||dlActive())?sceneDepth():0;
+ coastDepth=directDepth?sceneDepthTexture():!solids&&(taa||dlActive())?sceneDepth():0;
  if(directDepth&&getenv("OR2_PROBE")&&g_frame%300==0)
   fprintf(stderr,"[native120] direct depth %u f%u\n",coastDepth,g_frame);
  if(coastDepth){

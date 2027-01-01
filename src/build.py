@@ -71,6 +71,13 @@ for name,(expected,edits) in json.loads((src/'adapt.json').read_text()).items():
         text = ''.join(rows)
         if text.count(marker)!=1 or '/* 080F8B2A: call 0x80f66e6 */' not in text:
             raise ValueError('SDX particle draw mismatch')
+        # The quad renderer's second argument points at the particle pool.
+        # Bracket only its verified draw, leaving all guest arrays untouched.
+        draw = [line for line in text.splitlines() if '/* 080F753C: call 0x804c828 */' in line]
+        if len(draw)!=1 or 'hle_call(c, HLE_glDrawArrays)' not in draw[0]:
+            raise ValueError('SDX particle quad mismatch')
+        hook = '    {extern void or2_tyre_quad(unsigned,int);or2_tyre_quad(rd32(R_ebp+12),%d);}'
+        text = text.replace(draw[0],(hook%1)+'\n'+draw[0]+'\n'+(hook%0))
         rows = [text.replace(marker,'    {extern void or2_before_particles(void);or2_before_particles();}\n'+marker)]
     if name=='recomp_funcs_0007.c':
         rows = [patch_streamer(''.join(rows))]
