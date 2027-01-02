@@ -8,22 +8,25 @@ static int pad_slot(int seat){
  if(!g_pad[0])return 1;
  return !current.shared && g_pad[1] && seat;
 }
-static void stop_motors(void){
+#include "or2_wheel.h"
+static void stop_rumble(void){
  if(rumbling>=0&&g_pad[rumbling])SDL_GameControllerRumble(g_pad[rumbling],0,0,0);
  if(triggerSlot>=0&&g_pad[triggerSlot])SDL_GameControllerRumbleTriggers(g_pad[triggerSlot],0,0,0);
  rumbling=triggerSlot=-1;
 }
+static void stop_motors(void){stop_rumble();wheelStop();}
 static Uint16 strength(float v){return (Uint16)(65535*fminf(1,fmaxf(0,v)));}
 static int pulse(int slot,float low,float high,Uint32 duration){
  SDL_GameController *p=g_pad[slot];
- if(!p||!SDL_GameControllerHasRumble(p))return 0;
+ /* SDL's DirectInput rumble resets the device and would drop a wheel's effects. */
+ if(!p||wtPad(p)||wheelReady(slot)||!SDL_GameControllerHasRumble(p))return 0;
  int ok=!SDL_GameControllerRumble(p,strength(low),strength(high),duration);
  if(ok)rumbling=slot;
  return ok;
 }
 static int impulse(int slot,float left,float right,Uint32 duration){
  SDL_GameController *p=g_pad[slot];
- if(!p||!SDL_GameControllerHasRumbleTriggers(p))return 0;
+ if(!p||wtPad(p)||!SDL_GameControllerHasRumbleTriggers(p))return 0;
  int ok=!SDL_GameControllerRumbleTriggers(p,strength(left),strength(right),duration);
  if(ok)triggerSlot=slot;
  return ok;
@@ -36,14 +39,14 @@ static void drive_effects(void){
  int seat=driver_id(),slot=pad_slot(seat);
  float speed=rdss(GVA(0x0827a150));
  if(!inRace()||!(speed>=0&&speed<600)||retry_loading()){
-  prior=-1;stop_motors();return;
+  prior=-1;stop_rumble();return;
  }
  unsigned car=GVA(0x8279da0);
  int gear=rd32(car+0x3c0),drift=(signed char)rd8(car+0xde6)>0;
  unsigned left=rd32(car+0x404),right=rd32(car+0x408);
  int wall=rd32(car+0x460)!=0;
  if(prior!=seat||(rumbling>=0&&rumbling!=slot)||(triggerSlot>=0&&triggerSlot!=slot)){
-  stop_motors();for(int i=0;i<6;i++)recent[i]=speed;
+  stop_rumble();for(int i=0;i<6;i++)recent[i]=speed;
   hit=shift=0;prior=seat;oldGear=gear;contact=wall;next=0;
  }
  float drop=recent[cursor]-speed;recent[cursor]=speed;cursor=(cursor+1)%6;
@@ -65,7 +68,7 @@ static void drive_effects(void){
  if(getenv("OR2_PROBE")&&(g_frame%180==0||changed||drop>6))
   fprintf(stderr,"[drive] f%u pad%d gear%d shift%d drift%d surface%u/%u hit%.2f motors %.2f %.2f triggers %.2f %.2f\n",g_frame,slot+1,gear,changed,drift,left,right,hit,low,high,lt,rt);
  if(!g_pad[slot]||(!split_id&&!(SDL_GetWindowFlags(g_win.win)&SDL_WINDOW_INPUT_FOCUS))||
-    low+high+lt+rt<.012f){stop_motors();return;}
+    low+high+lt+rt<.012f){stop_rumble();return;}
  Uint32 now=SDL_GetTicks();
  if(changed||!next||SDL_TICKS_PASSED(now,next)){
   if(low+high>0||rumbling>=0)pulse(slot,low,high,95);

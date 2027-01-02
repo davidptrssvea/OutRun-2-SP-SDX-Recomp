@@ -164,6 +164,129 @@ const void *gl_ptr_or_offset(unsigned target, uint32_t va)
     return GP(va);
 }
 
+#ifdef _WIN32
+#include <windows.h>
+#include <wchar.h>
+#include <zlib.h>
+
+/* PC and arcade sprite sheets generally differ. Only accept square,
+   single-level sheets with matching rectangles and a known SDX checksum.
+   Names refer to optional local files in the OR2006Sprites Release layout. */
+typedef struct {
+    uint32_t crc;
+    unsigned side, format;
+    const wchar_t *file;
+    int present;
+} Or2Sheet;
+static Or2Sheet or2_sheets[]={
+    {0x5a450a9aU,256,0x83f3,L"spr_sprani_common_cvt_xst\\110B6849_256x256.dds",0},
+    {0x0c57e63bU,512,0x83f1,L"spr_sprani_common_cvt_xst\\8DD870A0_512x512.dds",0},
+    {0xac65977bU,512,0x83f3,L"spr_sprani_loading_cvt_Exst\\48DEBE77_512x512.dds",0},
+    {0xe31aa0f1U,128,0x83f3,L"spr_sprani_meter_246gts_xst\\FDFBF3EF_128x128.dds",0},
+    {0xab699aa0U,128,0x83f3,L"spr_sprani_meter_250gto_xst\\20AD5E31_128x128.dds",0},
+    {0xbdc3c609U,128,0x83f3,L"spr_sprani_meter_288gts_xst\\A0052140_128x128.dds",0},
+    {0x0f6154b5U,128,0x83f3,L"spr_sprani_meter_360_xst\\BFC0209C_128x128.dds",0},
+    {0x88002ef5U,128,0x83f3,L"spr_sprani_meter_365gts_xst\\B3F8B690_128x128.dds",0},
+    {0x0d3857b5U,128,0x83f3,L"spr_sprani_meter_512bb_xst\\F7F2DB14_128x128.dds",0},
+    {0xb1e5081bU,128,0x83f3,L"spr_sprani_meter_f40_xst\\A2AA1243_128x128.dds",0},
+    {0xd61048d6U,128,0x83f3,L"spr_sprani_meter_f50_xst\\A2721BAF_128x128.dds",0},
+    {0x5f9c6e35U,128,0x83f3,L"spr_sprani_meter_fx_xst\\47C5F466_128x128.dds",0},
+    {0xbbeccde6U,128,0x83f3,L"spr_sprani_meter_testa_xst\\1C5326FF_128x128.dds",0},
+};
+
+static int or2_sprite_path(wchar_t *path, size_t count, const wchar_t *file)
+{
+    DWORD n=GetModuleFileNameW(NULL,path,(DWORD)count);
+    if(!n || n>=count)return 0;
+    wchar_t *last=wcsrchr(path,L'\\');
+    if(!last)return 0;
+    size_t left=count-(last-path);
+    int wrote=swprintf(last,left,L"\\..\\Sprites\\%ls",file);
+    return wrote>0 && (size_t)wrote<left;
+}
+
+static int or2_sheet_upload(FILE *f, unsigned base)
+{
+    uint32_t h[32];
+    if(fread(h,1,sizeof(h),f)!=sizeof(h) || h[0]!=0x20534444 ||
+       h[1]!=124 || h[19]!=32 || h[28] || h[6]>1 || h[3]!=h[4])return 0;
+    unsigned side=h[4];
+    if(side<base || side>base*8 || side>4096 || (side&(side-1)))return 0;
+    GLenum compressed=0, pixels=GL_RGBA;
+    unsigned bytes=side*side*4;
+    if(h[20]&4){
+        switch(h[21]){
+            case 0x31545844:compressed=0x83f1;break; /* DXT1 */
+            case 0x33545844:compressed=0x83f2;break;
+            case 0x35545844:compressed=0x83f3;break;
+            default:return 0;
+        }
+        bytes=side*side/(compressed==0x83f1?2:1);
+    }else{
+        if(!(h[20]&0x40) || h[22]!=32 || h[24]!=0xff00 || h[26]!=0xff000000 ||
+           ((h[2]&8) && h[5]!=side*4))return 0;
+        if(h[23]==0xff0000 && h[25]==0xff)pixels=GL_BGRA;
+        else if(h[23]!=0xff || h[25]!=0xff0000)return 0;
+    }
+    void *buf=malloc(bytes);
+    if(!buf)return 0;
+    if(fread(buf,1,bytes,f)!=bytes){free(buf);return 0;}
+    /* Keep the game's sampler, UVs and unpack state. Only level 0 is used. */
+    glPushClientAttrib(GL_CLIENT_PIXEL_STORE_BIT);
+    glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH,0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS,0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
+    if(compressed)glCompressedTexImage2D(GL_TEXTURE_2D,0,compressed,side,side,0,bytes,buf);
+    else glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,side,side,0,pixels,GL_UNSIGNED_BYTE,buf);
+    glPopClientAttrib();
+    free(buf);
+    GLint w=0,t=0;
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_WIDTH,&w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D,0,GL_TEXTURE_HEIGHT,&t);
+    return w==(int)side && t==(int)side ? (int)side:0;
+}
+
+static int or2_sprite(unsigned w,unsigned h,GLenum format,unsigned bytes,const void *data)
+{
+    static int enabled=-1;
+    if(!enabled || w!=h || (w!=128&&w!=256&&w!=512) ||
+       (format!=0x83f1&&format!=0x83f3) || bytes!=w*w/(format==0x83f1?2:1))return 0;
+    wchar_t path[1024];
+    size_t count=sizeof(or2_sheets)/sizeof(or2_sheets[0]);
+    if(enabled<0){
+        enabled=0;
+        for(size_t i=0;i<count;i++){
+            Or2Sheet *e=&or2_sheets[i];
+            if(!or2_sprite_path(path,1024,e->file))continue;
+            DWORD attr=GetFileAttributesW(path);
+            if(attr!=INVALID_FILE_ATTRIBUTES && !(attr&FILE_ATTRIBUTE_DIRECTORY))
+                enabled=e->present=1;
+        }
+    }
+    if(!enabled)return 0;
+    int hashed=0;
+    uint32_t key=0;
+    for(size_t i=0;i<count;i++){
+        Or2Sheet *e=&or2_sheets[i];
+        if(!e->present || w!=e->side || format!=e->format)continue;
+        if(!hashed){key=crc32(0,data,bytes);hashed=1;}
+        if(key!=e->crc)continue;
+        GLint immutable=0;
+        if(GLEW_VERSION_4_2)glGetTexParameteriv(GL_TEXTURE_2D,GL_TEXTURE_IMMUTABLE_FORMAT,&immutable);
+        if(immutable || !or2_sprite_path(path,1024,e->file))return 0;
+        FILE *f=_wfopen(path,L"rb");
+        int side=f?or2_sheet_upload(f,w):0;
+        if(f)fclose(f);
+        if(e->present==1 || !side)fprintf(stderr,"[sprites] %s %ls (%d px)\n",
+            side?"loaded":"ignored",e->file,side);
+        e->present=side?2:0;
+        return side!=0;
+    }
+    return 0;
+}
+#endif
+
 /* The texture name varies with streaming order. Identify the dry sand
    at upload, before filtering, without modifying guest pixels or mips. */
 GLuint or2_sand_texture;
@@ -171,6 +294,15 @@ static void h_beach_image(CPU *c)
 {
     GLenum target=A32(0),format=A32(2);
     const void *data=gl_ptr_or_offset(GL_PIXEL_UNPACK_BUFFER,A32(7));
+#ifdef _WIN32
+    if(target==GL_TEXTURE_2D && !A32(1) && !g_bound_unpack && data && A32(7) && !A32(5) &&
+       or2_sprite(A32(3),A32(4),format,A32(6),data)){
+        GLint id=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&id);
+        if(or2_sand_texture==(GLuint)id)or2_sand_texture=0;
+        return;
+    }
+#endif
     /* The race streams complete DXT chains into newly created 2D
        textures. Defining mip 1 after mutable level 0 can make the
        driver rebuild storage and wait for both views. Reserve the chain
@@ -503,6 +635,66 @@ static void h_glCompileShaderARB(CPU *c)
     }
 }
 
+/* SDX renders the traffic shadow atlas separately from the player's
+ * stencil volume and the reflection cube. Keep the two FBO attachments
+ * the same size. Never rescale uploaded art or the main framebuffer. */
+static GLint trafficDepth;
+static int trafficScale;
+void or2_glTexImage2D(GLenum target,GLint level,GLint format,GLsizei w,GLsizei h,
+                      GLint border,GLenum layout,GLenum type,const void *data)
+{
+    if(target==GL_TEXTURE_2D && !level && !border && !data &&
+       (format==GL_RGBA8||format==GL_DEPTH_STENCIL)){
+        extern int or2_credit_target(unsigned);
+        extern int or2_w,or2_h;
+        if(w==or2_w&&h==or2_h){
+            GLint id=0;glGetIntegerv(GL_TEXTURE_BINDING_2D,&id);
+            int kind=or2_credit_target((unsigned)id);
+            if((kind==1&&format==GL_RGBA8)||(kind==2&&format==GL_DEPTH_STENCIL)){
+                /* The credits render into these targets, then use the colour
+                   texture for the inset. Neither has a mip chain. */
+                if(kind==2)format=GL_DEPTH24_STENCIL8;
+                glTexParameteri(target,GL_TEXTURE_BASE_LEVEL,0);
+                glTexParameteri(target,GL_TEXTURE_MAX_LEVEL,0);
+                glTexParameteri(target,GL_TEXTURE_MIN_FILTER,kind==1?GL_LINEAR:GL_NEAREST);
+                glTexParameteri(target,GL_TEXTURE_MAG_FILTER,kind==1?GL_LINEAR:GL_NEAREST);
+                fprintf(stderr,"[credits] %s %dx%d level 0\n",kind==1?"RGBA8":"D24S8",w,h);
+            }
+        }
+    }
+    if(target==GL_TEXTURE_2D && !level && !border && !data && w==1024 && h==512 &&
+       (format==GL_RGBA8 || format==GL_DEPTH_STENCIL)){
+        GLint unpack=0;
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&unpack);
+        if(unpack){
+            glTexImage2D(target,level,format,w,h,border,layout,type,data);
+            return;
+        }
+        if(!trafficScale){
+            extern int or2_w,or2_h;
+            GLint limit=0;
+            glGetIntegerv(GL_MAX_TEXTURE_SIZE,&limit);
+            int highRes=or2_w>=3200 || or2_h>=1800;
+            extern int stereo_enabled(void);    /* it places the viewport itself */
+            trafficScale=stereo_enabled() ? 1 : highRes && limit>=4096 ? 4 : limit>=2048 ? 2 : 1;
+        }
+        if(format==GL_DEPTH_STENCIL)glGetIntegerv(GL_TEXTURE_BINDING_2D,&trafficDepth);
+        w*=trafficScale;h*=trafficScale;
+    }
+    glTexImage2D(target,level,format,w,h,border,layout,type,data);
+}
+void or2_glViewport(GLint x,GLint y,GLsizei w,GLsizei h)
+{
+    if(trafficScale>1 && trafficDepth && !x && !y && w==1024 && h==512){
+        GLint fb=0,depth=0;
+        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&fb);
+        if(fb)glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,
+                           GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&depth);
+        if(depth==trafficDepth){w*=trafficScale;h*=trafficScale;}
+    }
+    glViewport(x,y,w,h);
+}
+
 /* ARB assembly programs report a rejection through an error position. */
 static void h_glProgramStringARB(CPU *c)
 {
@@ -640,17 +832,15 @@ static void h_glProgramStringARB(CPU *c)
                  "LRP Q0.rgb,C.x,B,r0;\n"
                  "SUB C.rgb,one,Q0;\nMUL A.rgb,A,C;\nMAD Q0.rgb,A,{.14,.14,.14,0},Q0;\n"
                  "LRP_SAT r0.rgb,program.env[30].x,Q0,r0;\nMOV_SAT result.color,r0;\nEND\n":
-                 /* Turquoise scatter fades with distance; reflected highlights
-                    ride on the animated normal and follow the reflection cube. */
-                 "MUL Q0.rgb,t3,t3;\nMUL Q0.rgb,Q0,Q0;\n"
-                 "MUL B.rgb,r0,{.58,.98,.89,1};\n"
-                 "ADD B.rgb,B,{.0,.177,.045,0};\n"
-                 "SUB C.rgb,one,B;\nMUL Q0.rgb,Q0,C;\n"
-                 "MAD B.rgb,Q0,{.79,.72,.56,0},B;\n"
+                 /* Preserve the stage palette. Reflected light and wave crests
+                    add a scalar amount of white in the remaining headroom. */
+                 "DP3_SAT Q0.x,t3,{.2126,.7152,.0722,0};\n"
+                 "MUL Q0.x,Q0.x,Q0.x;\nMUL Q0.x,Q0.x,Q0.x;\n"
                  "ADD A.x,t0.x,t0.y;\nMAD_SAT A.x,A.x,{4.2}.x,{-4.8}.x;\n"
                  "MUL A.x,A.x,A.x;\nMUL A.x,A.x,A.x;\n"
-                 "MAD B.rgb,A.x,{.38,.43,.45,0},B;\n"
-                 "MAX A.w,fog.w,{.78}.x;\nMUL A.w,program.env[30].y,A.w;\nLRP_SAT r0.rgb,A.w,B,r0;\n"
+                 "MUL Q0.x,Q0.x,{.16}.x;\nMAD_SAT Q0.x,A.x,{.28}.x,Q0.x;\n"
+                 "SUB C.rgb,one,r0;\nMAD B.rgb,Q0.x,C,r0;\n"
+                 "MAX A.w,fog.w,{.78}.x;\nMUL_SAT A.w,program.env[30].y,A.w;\nLRP_SAT r0.rgb,A.w,B,r0;\n"
                  "MOV result.color,r0;\nEND\n");
                 src=converted;len=strlen(src);
                 fprintf(stderr,"[coast] material %s\n",paint?"paint":"water");

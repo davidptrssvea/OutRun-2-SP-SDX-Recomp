@@ -18,8 +18,11 @@ static float sceneNear(void){
  return current.detail[2]&&(n==.2f||n==.4f)&&rdss(GVA(0x8713af4))==4000.f?n:.1f;
 }
 #include "or2_coast.h"
+static void creditInset(void);
 void or2_sprite(int enter){
- if(enter&&photoPass!=2)coastDraw();
+ if(!enter&&!stereo_enabled()&&rd32(GVA(0x8303cf4))==22)creditInset();
+ stereo_or2_sprite(enter);
+ if(enter&&photoPass!=2&&!stereo_enabled())coastDraw();
  if(enter&&photoPass==1)studioGrab();
  static GLint vp[4];static int changed;
  if(!split_vertical&&or2_w*9<=or2_h*16)return;
@@ -33,7 +36,7 @@ GLuint or2_target;
 static GLuint or2_resolved;
 static void pause_texture_setup(GLuint texture);
 static void checkOutput(void){
- if(or2_target||!g_win.win)return;
+ if(or2_target||!g_win.win||stereo_enabled())return;
  int w,h;SDL_GL_GetDrawableSize(g_win.win,&w,&h);
  if(!w||!h)return;
  if(!split_id&&!current.refresh&&w>=or2_w&&h>=or2_h&&!current.advanced[0]&&!current.advanced[1]&&!current.advanced[2]&&!current.advanced[3])return;

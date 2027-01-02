@@ -8,6 +8,63 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
+// The legacy FolderBrowserDialog copies its result through a MAX_PATH
+// buffer. Request the shell item's allocated Unicode path instead.
+static class GameFolder {
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+ static extern uint GetLongPathNameW(string shortPath,System.Text.StringBuilder path,uint size);
+ [ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Item {
+    void BindToHandler(IntPtr context,ref Guid handler,ref Guid iid,out IntPtr value);
+    void GetParent(out Item parent);
+    void GetDisplayName(uint kind,[MarshalAs(UnmanagedType.LPWStr)]out string path);
+ }
+ [ComImport, Guid("D57C7288-D4AD-4768-BE02-9D969532D960"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Picker {
+    [PreserveSig] int Show(IntPtr owner);
+    void SetFileTypes(uint count,IntPtr specs);
+    void SetFileTypeIndex(uint i);
+    void GetFileTypeIndex(out uint i);
+    void Advise(IntPtr listener,out uint token);
+    void Unadvise(uint token);
+    void SetOptions(uint flags);
+    void GetOptions(out uint flags);
+    void SetDefaultFolder(Item item);
+    void SetFolder(Item item);
+    void GetFolder(out Item item);
+    void GetCurrentSelection(out Item item);
+    void SetFileName([MarshalAs(UnmanagedType.LPWStr)]string name);
+    void GetFileName([MarshalAs(UnmanagedType.LPWStr)]out string name);
+    void SetTitle([MarshalAs(UnmanagedType.LPWStr)]string text);
+    void SetOkButtonLabel([MarshalAs(UnmanagedType.LPWStr)]string text);
+    void SetFileNameLabel([MarshalAs(UnmanagedType.LPWStr)]string text);
+    void GetResult(out Item item);
+ }
+ internal static string Choose(IntPtr owner){
+    var cls=Type.GetTypeFromCLSID(new Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7"),true);
+    var picker=(Picker)Activator.CreateInstance(cls);
+    Item item=null;
+    try{
+       const uint folders=0x20,fileSystem=0x40,pathExists=0x800;
+       uint flags;picker.GetOptions(out flags);
+       picker.SetOptions(flags|folders|fileSystem|pathExists);
+       picker.SetTitle("Choose or2g, disk0 or Jennifer");
+       int result=picker.Show(owner);
+       if(result==unchecked((int)0x800704C7))return null;
+       Marshal.ThrowExceptionForHR(result);
+       picker.GetResult(out item);
+       string path;item.GetDisplayName(0x80058000,out path);
+       // Some shell versions return the DOS spelling for deep folders.
+       var full=new System.Text.StringBuilder(32768);
+       uint count=GetLongPathNameW(path,full,(uint)full.Capacity);
+       return count>0&&count<full.Capacity?full.ToString():path;
+    }finally{
+       if(item!=null)Marshal.ReleaseComObject(item);
+       Marshal.ReleaseComObject(picker);
+    }
+ }
+}
+
 sealed class Setup:Form {
  readonly Color night=Color.FromArgb(14,17,45), ice=Color.FromArgb(107,231,245),
   gold=Color.FromArgb(255,210,76), pink=Color.FromArgb(255,79,122), tile=Color.FromArgb(34,40,78);
@@ -53,12 +110,14 @@ sealed class Setup:Form {
   FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;BackColor=night;ForeColor=Color.White;
   Text="SDX  /  Portable setup";Font=Face(15,false);ClientSize=new Size(px(820),px(654));
   LabelAt(step,"01    YOUR GAME     /     SDX 1.003",34,143,750,28,gold);
-  LabelAt(new Label(),"Choose the extracted folder containing Jennifer_VGA. Your original stays read-only.",34,174,760,26,Color.White,15);
+  LabelAt(new Label(),"Browse or paste the folder containing Jennifer_VGA. Your original stays read-only.",34,174,760,26,Color.White,15);
   path.Font=Face(17,false);path.BackColor=tile;path.ForeColor=Color.White;path.BorderStyle=BorderStyle.FixedSingle;
   Place(path,34,214,508,32);
   ActionAt("Browse",556,206,106,tile,()=>{
-   using(var d=new FolderBrowserDialog{Description="Choose or2g, disk0 or Jennifer",ShowNewFolderButton=false})
-    if(d.ShowDialog()==DialogResult.OK)path.Text=d.SelectedPath;
+   try{
+     string dir=GameFolder.Choose(Handle);
+     if(dir!=null){path.Text=dir;path.SelectionStart=dir.Length;path.ScrollToCaret();}
+   }catch(COMException){status.Text="Paste the full path to your extracted game folder.";path.Focus();}
   });
   ActionAt("Verify",674,206,112,ice,()=>{
    string input=path.Text;
@@ -85,6 +144,7 @@ sealed class Setup:Form {
   Kit.Status=msg=>{if(IsHandleCreated&&!IsDisposed)BeginInvoke(new Action(()=>status.Text=msg));};
   UpdateButtons();
   status.Text=Kit.Issue().Length>0?Kit.Issue():Kit.Ready?"Ready. Run benchmark to test the selected settings during a short automatic drive.":
+    Directory.Exists(Kit.Offline)?"Offline setup. Packages beside Start.exe will be verified before installation.":
     "Setup downloads verified tools from MSYS2 (about 117 MB). Allow 3.2 GB free. The first local build takes several minutes.";
  }
  void UpdateButtons(){
@@ -131,7 +191,7 @@ sealed class Setup:Form {
     t+=String.Format("P{0}   Steer {1:+0;-0;0}%   LT {2}   RT {3}   {4}      ",i+1,s.x*100/32768,s.brake,s.gas,button);
    }
   }
-  pad.Text=String.IsNullOrEmpty(t)?"Keyboard ready    /    No XInput pad detected":t;
+  pad.Text=String.IsNullOrEmpty(t)?"Wheel setup    /    Press W in the game menu after installation":t;
  }
  protected override void OnPaint(PaintEventArgs e){
   base.OnPaint(e);Graphics g=e.Graphics;g.ScaleTransform(scale,scale);g.SmoothingMode=SmoothingMode.AntiAlias;

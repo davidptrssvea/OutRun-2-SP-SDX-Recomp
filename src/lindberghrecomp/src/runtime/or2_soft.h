@@ -119,6 +119,9 @@ static void softQuad(GLuint p,int pass,float dx,float dy){
 int or2_soft_shadow(unsigned color){
  static GLuint program,fb,tex[2];static int width,height,failed;
  const int strength=current.fx[10],softness=current.fx[11];
+ /* This pass is not one of the game's GL calls, so the second eye would miss
+    it. The game's own shadow quad is recorded for both. */
+ if(stereo_enabled())return !strength;
  if(failed||(!softness&&strength==2)||!inRace()||!glIsEnabled(GL_STENCIL_TEST))return 0;
  GLint dst,vp[4],type,stencil,level,old,unit,unpack;
  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&dst);glGetIntegerv(GL_VIEWPORT,vp);

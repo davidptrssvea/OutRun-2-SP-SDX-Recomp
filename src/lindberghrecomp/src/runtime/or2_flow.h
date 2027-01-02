@@ -16,12 +16,34 @@ static int flowRate(void){
    the driver synchronizing its command thread on every draw. */
 static unsigned flowWarm;
 static int flowNoOutput;
+static unsigned midCount,tickCount,lastMids;
+static void flowReport(void){
+ if(!current.refresh||!inRace()||retry_loading()){
+   tickCount=midCount=lastMids=0;return;
+ }
+ if(g_pause_requested)return;
+ midCount+=!!flowDouble;
+ if(++tickCount==120){
+   lastMids=midCount+1;
+   static int previous=-1;
+   if(previous!=(int)midCount||getenv("OR2_PROBE")){
+    fprintf(stderr,"[motion] requested 120, display %d Hz, generated %u intermediate frames in 120 race ticks\n",flow.hz,midCount);
+    previous=midCount;
+   }
+   tickCount=midCount=0;
+ }
+}
 static const wchar_t *flowHint(void){
  if(!draft.refresh)return L"Arcade timing  /  60 Hz";
  if(flow.ready<0||!GLEW_VERSION_4_3||flowNoOutput)return L"120 Hz unavailable  /  Using 60 Hz";
  if(flowRate()<119)return L"Set display to 120 Hz or higher";
  if(pair&&current.refresh&&inRace()&&flowWarm>=30&&
     (!pair->readyAt[0]||!pair->readyAt[1]))return L"Waiting for both views  /  Using 60 Hz";
+ if(current.refresh&&inRace()&&lastMids){
+   static wchar_t hint[90];
+   swprintf(hint,90,L"%d Hz display / %u of 120 ticks interpolated",flow.hz,lastMids-1);
+   return hint;
+ }
  return L"Experimental  /  60 Hz + motion";
 }
 static const char *flowSearch=
@@ -72,11 +94,15 @@ static const char *flowBlend=
 " vec3 diff=abs(now-finalPixel.rgb);"
 " if(max(max(diff.r,diff.g),diff.b)>.018){color=finalPixel;return;}"
 " vec4 data=texture(prev,uv);"
-" if(data.w>.999){color=finalPixel;return;}"
+/* A large change near the sample used to freeze an entire patch at
+   60 Hz. Keep the guard for poor matches, release it for reliable motion. */
+" if(data.w>.999 && data.z>=.05){color=finalPixel;return;}"
 " vec2 delta=data.xy*px;"
 " vec3 past=textureLod(a,uv-delta,0.).rgb;"
 " vec3 next=textureLod(b,uv+delta,0.).rgb;"
 " float error=dot(abs(past-next),vec3(.299,.587,.114));"
+" float confidence=(1.-smoothstep(.012,.05,data.z))*(1.-smoothstep(.018,.075,error));"
+" data.w*=1.-confidence*smoothstep(.7,2.,length(data.xy));"
 " float reject=max(smoothstep(.04,.15,data.z),smoothstep(.055,.22,error));"
  /* A thin object can be smaller than the flow block. If the same pixel
     agrees in both originals, don't replace it with a moving background. */

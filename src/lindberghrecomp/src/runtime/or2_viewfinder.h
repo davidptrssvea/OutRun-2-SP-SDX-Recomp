@@ -13,7 +13,7 @@ static void remoteStudio(int close){
    glBindFramebuffer(GL_READ_FRAMEBUFFER,studio.fb);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glDrawBuffer(GL_BACK);
    glBlitFramebuffer(0,0,studio.w,studio.h,0,0,w,h,GL_COLOR_BUFFER_BIT,GL_LINEAR);
    glBindFramebuffer(GL_READ_FRAMEBUFFER,read);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,draw);
-   glPopAttrib();if(hdr.child)ShowWindow(hdr.child,SW_HIDE);SDL_GL_SwapWindow(g_win.win);
+   glPopAttrib();if(hdr.child)ShowWindow(hdr.child,SW_HIDE);swapGL(g_win.win,0);
  }
  InterlockedExchange(&pair->photoResult,ok);
  InterlockedExchange(&pair->photoOp,0);

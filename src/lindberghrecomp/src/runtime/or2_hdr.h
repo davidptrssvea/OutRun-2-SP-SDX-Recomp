@@ -30,6 +30,7 @@ static struct {
 static struct {
  HANDLE start,done,thread;
  int pending,paired,probe;
+ UINT interval;
  Uint64 midDue,midSubmit,midStamp;
  UINT midCount;
  Uint64 deadline,stamp,lead;
@@ -45,6 +46,17 @@ static struct {Uint64 ready,due,submit;} frameClock;
    process-wide priority change. The worker survives menu transitions. */
 typedef HANDLE (WINAPI *Or2JoinGames)(LPCWSTR,LPDWORD);
 typedef BOOL (WINAPI *Or2LeaveGames)(HANDLE);
+/* The worker receives a snapshot. Both halves of a 120 Hz pair use the
+   same interval even if the next game tick changes a shared option. */
+static HRESULT syncPresent(UINT interval){
+ static int last=-1;
+ HRESULT result=IDXGISwapChain_Present(hdr.swap,interval,0);
+ if(last!=(int)interval||FAILED(result)){
+  last=(int)interval;
+  fprintf(stderr,"[vsync] DXGI seat %d interval %u result %lx\n",split_id,interval,(unsigned long)result);
+ }
+ return result;
+}
 static DWORD WINAPI presentLoop(void *unused){
  HMODULE mm=NULL;HANDLE task=NULL;Or2LeaveGames leave=NULL;
  if(split_id&&unused){
@@ -63,7 +75,7 @@ static DWORD WINAPI presentLoop(void *unused){
       the immediate context until finishFull joins the entire pair. */
    waitDeadlineLead(flip.midDue,flip.lead);
    flip.midSubmit=SDL_GetPerformanceCounter();
-   flip.result=IDXGISwapChain_Present(hdr.swap,0,0);
+   flip.result=syncPresent(flip.interval);
    flip.midStamp=SDL_GetPerformanceCounter();
    if(FAILED(flip.result)){SetEvent(flip.done);continue;}
    if(flip.probe){
@@ -75,7 +87,7 @@ static DWORD WINAPI presentLoop(void *unused){
   }
   waitDeadlineLead(flip.deadline,flip.lead);
   frameClock.submit=SDL_GetPerformanceCounter();
-  flip.result=IDXGISwapChain_Present(hdr.swap,0,0);
+  flip.result=syncPresent(flip.interval);
   flip.stamp=SDL_GetPerformanceCounter();
   SetEvent(flip.done);
  }
@@ -102,7 +114,7 @@ static int ensureWorker(void){
 }
 static int queueFull(int paired){
  if(!ensureWorker())return 0;
- flip.paired=paired;
+ flip.paired=paired;flip.interval=(UINT)syncWanted();
  if(paired)flip.midDue=nextDeadline();
  /* Leave room for scheduler wake-up jitter in the 8.33 ms cadence.
     Only the timed flip uses elevated priority. No process-wide changes. */
@@ -369,18 +381,17 @@ static int hdrDraw(int w,int h,int mode,int *limit){
    waitDeadlineLead(frameClock.due,split_id&&!hdr.composed?500:flowDouble?3000:1000);*limit=0;
   }
   frameClock.submit=SDL_GetPerformanceCounter();
-  /* The high resolution clock above owns the deadline. A second wait
-     for the composited child can throttle the pair to 30 game ticks/s. */
-  HRESULT hr=IDXGISwapChain_Present(hdr.swap,0,0);
+  /* The clock still limits the game on high-refresh displays. */
+  HRESULT hr=syncPresent((UINT)syncWanted());
   if(flowDouble&&getenv("OR2_PROBE")&&g_frame%300==1)fprintf(stderr,"[motion] Present %lx\n",hr);
   if(FAILED(hr))return -12;
   if(!(GetWindowLongW(hdr.child,GWL_STYLE)&WS_VISIBLE))ShowWindow(hdr.child,SW_SHOWNOACTIVATE);
   return PRESENT_SPLIT_SDR;
  }
  /* Retire the parent OpenGL frame even when the DXGI child covers it. */
- if(!flowDouble)SDL_GL_SwapWindow(g_win.win);
+ if(!flowDouble)swapGL(g_win.win,1);
  if(*limit){ID3D11DeviceContext_Flush(hdr.ctx);pace();*limit=0;}
- if(FAILED(IDXGISwapChain_Present(hdr.swap,split_id&&flowDouble?0:1,0)))return -12;
+ if(FAILED(syncPresent((UINT)syncWanted())))return -12;
  if(!IsWindowVisible(hdr.child)&&!hdrTest())ShowWindow(hdr.child,SW_SHOWNOACTIVATE);
  return 1;
 }
@@ -431,4 +442,56 @@ static int hdrPresent(int w,int h,int *limit){
  return status>0&&!preparing;
 }
 
+/* EndingAS_Init allocates one colour/depth pair at full render size.
+   The scene filter samples only level zero of the colour attachment. */
+int or2_credit_target(unsigned tex){
+ if(!tex||rd32(GVA(0x8303cf4))!=22)return 0;
+ if(tex==rd32(GVA(0x8274590)))return 1;
+ return tex==rd32(GVA(0x8274594))?2:0;
+}
+/* Copy the live scene immediately after its sprite draw, before any text
+   or fades. Reading the texture by FBO avoids shader sampling on ARB. */
+static void creditInset(void){
+ static unsigned last;
+ if(!(portVP||portFP)||last==g_frame)return;
+ GLuint src=rd32(GVA(0x8274590));
+ if(!src)return;
+ GLint active=0,tex=0;
+ glGetIntegerv(GL_ACTIVE_TEXTURE,&active);
+ if(active!=GL_TEXTURE0)glActiveTexture(GL_TEXTURE0);
+ glGetIntegerv(GL_TEXTURE_BINDING_2D,&tex);
+ if(active!=GL_TEXTURE0)glActiveTexture(active);
+ if(tex!=(GLint)src)return;
+ static GLuint readFB;static int reported;
+ GLint read=0,draw=0,dst=0;
+ glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&draw);
+ if(!draw)return;
+ glGetFramebufferAttachmentParameteriv(GL_DRAW_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,
+                                        GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME,&dst);
+ if(!dst||dst==(GLint)src)return;
+ glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&read);
+ if(!readFB)glGenFramebuffers(1,&readFB);
+ if(!readFB)return;
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,readFB);
+ glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,src,0);
+ glReadBuffer(GL_COLOR_ATTACHMENT0);
+ GLenum status=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
+ int ok=status==GL_FRAMEBUFFER_COMPLETE&&glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER)==GL_FRAMEBUFFER_COMPLETE;
+ if(ok){
+   int width=or2_w*9>or2_h*16?or2_h*16/9:or2_w,x=(or2_w-width)/2;
+   GLboolean scissor=glIsEnabled(GL_SCISSOR_TEST),srgb=glIsEnabled(GL_FRAMEBUFFER_SRGB);
+   if(scissor)glDisable(GL_SCISSOR_TEST);
+   if(srgb)glDisable(GL_FRAMEBUFFER_SRGB);
+   glBlitFramebuffer(0,0,or2_w,or2_h,x+width/10,or2_h/4,x+width/2,or2_h*3/4,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+   if(scissor)glEnable(GL_SCISSOR_TEST);
+   if(srgb)glEnable(GL_FRAMEBUFFER_SRGB);
+ }
+ glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,0,0);
+ glBindFramebuffer(GL_READ_FRAMEBUFFER,read);
+ if(reported!=(ok?1:2)){
+   fprintf(stderr,"[credits] %s source %u destination %d status %x\n",ok?"direct blit":"sprite fallback",src,dst,status);
+   reported=ok?1:2;
+ }
+ if(ok)last=g_frame;
+}
 int or2_stream_race(void){return split_id&&hdr.composed&&current.refresh&&inRace();}

@@ -13,8 +13,10 @@ using System.Windows.Forms;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
+
 static class Kit {
- internal const string Version="0.8.0-rc4";
+ internal const string Version="0.8.0-rc5-fix3";
  internal static readonly string Root=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Data=Path.Combine(Root,"Local"), Bin=Path.Combine(Data,"win64"),
     Game=Path.Combine(Data,@"test\disk0\Jennifer"), Ini=Path.Combine(Data,"OutRun.ini"),
@@ -59,6 +61,8 @@ static class Kit {
  }
  static void Require(bool good,string message){if(!good)throw new IOException(message);}
  static string Child(string dir,string relative){
+    relative=relative.Replace('/','\\');
+    Require(!Path.IsPathRooted(relative)&&!relative.Split('\\').Any(s=>s==".."||s==".")&&relative.IndexOf(':')<0,"Invalid relative path.");
     string f=Path.GetFullPath(Path.Combine(dir,relative));
     Require(f.StartsWith(dir.TrimEnd('\\')+"\\",StringComparison.OrdinalIgnoreCase),"Invalid relative path.");
     return f;
@@ -91,19 +95,43 @@ static class Kit {
  }
  internal static void CheckRoot(){
     Require(Environment.Is64BitOperatingSystem&&Environment.Is64BitProcess,"Requires x64 Windows.");
-    Require(Root.Length<=90&&!Root.StartsWith(@"\\")&&Root.All(c=>c<128&&c!='%'&&c!='!'),
-            @"Unpack to a short local path such as D:\Arcade\SDX. Use plain ASCII for the installation path.");
+    Require(!Root.StartsWith(@"\\"),"Use a local folder for the SDX kit.");
     Plain(Data);Plain(Ini);Plain(Monitor);Plain(Backup);Plain(Bin);Plain(Path.Combine(Data,"test"));Plain(Path.Combine(Data,@"test\disk0"));Plain(Game);Plain(Path.Combine(Data,"test","disk1"));
+ }
+ // Compare real directories even when Start.exe has opened the kit via a
+ // temporary junction. Keep the existing source/Local separation checks.
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+ static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFileW(string path,uint access,uint share,
+     IntPtr security,uint disposition,uint flags,IntPtr template);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+ static extern uint GetFinalPathNameByHandleW(Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+     StringBuilder path,uint size,uint flags);
+ static string RealDir(string path){
+    string full=InputPath(path);
+    using(var handle=CreateFileW(full,0,7,IntPtr.Zero,3,0x02000000,IntPtr.Zero)){
+      var result=new StringBuilder(32768);
+      uint n=handle.IsInvalid?0:GetFinalPathNameByHandleW(handle,result,(uint)result.Capacity,0);
+      Require(n>0&&n<result.Capacity,"Cannot determine the folder location. Check permissions.");
+      string name=result.ToString().TrimEnd('\\');
+      return name.StartsWith(@"\\?\UNC\",StringComparison.OrdinalIgnoreCase)?@"\\"+name.Substring(8):
+             name.StartsWith(@"\\?\")?name.Substring(4):name;
+    }
+ }
+ static string InputPath(string path){
+    string full=Path.GetFullPath(path.Replace('/','\\'));
+    if(full.StartsWith(@"\\?\"))return full;
+    return full.StartsWith(@"\\")?@"\\?\UNC\"+full.Substring(2):@"\\?\"+full;
  }
  internal static string Find(string path){
     Require(!String.IsNullOrWhiteSpace(path),"Choose your own extracted dump.");
-    path=Path.GetFullPath(path.Trim().Trim('"'));
+    path=InputPath(path.Trim().Trim('"'));
     if(File.Exists(path)&&Path.GetFileName(path).Equals("Jennifer_VGA",StringComparison.OrdinalIgnoreCase))path=Path.GetDirectoryName(path);
     foreach(string sub in new[]{"","Jennifer",@"disk0\Jennifer",@"or2g\disk0\Jennifer"}){
       string dir=Path.GetFullPath(Path.Combine(path,sub)).TrimEnd('\\');
       if(!File.Exists(Path.Combine(dir,"Jennifer_VGA")))continue;
-      Require(!(Root+"\\").StartsWith(dir+"\\",StringComparison.OrdinalIgnoreCase)&&
-              !(dir+"\\").StartsWith(Data+"\\",StringComparison.OrdinalIgnoreCase),
+      string actual=RealDir(dir)+"\\",kit=RealDir(Root)+"\\";
+      Require(!kit.StartsWith(actual,StringComparison.OrdinalIgnoreCase)&&
+              !actual.StartsWith(kit+"Local\\",StringComparison.OrdinalIgnoreCase),
               "Keep the kit outside the original game folder. Select the original dump, not Local.");
       Plain(dir);return dir;
     }
@@ -133,6 +161,7 @@ static class Kit {
     lock(Data)File.AppendAllText(Path.Combine(Data,"setup.log"),line+Environment.NewLine);
  }
  static string Q(string s){return "\""+s+"\"";}
+ sealed class MissingZstd : IOException {}
  internal static void Run(string file,string args,string cwd,Dictionary<string,string> extra=null){
     var info=new ProcessStartInfo(file,args){WorkingDirectory=cwd,UseShellExecute=false,CreateNoWindow=true,
      RedirectStandardOutput=true,RedirectStandardError=true};
@@ -143,6 +172,13 @@ static class Kit {
     if(extra!=null)foreach(var pair in extra)info.EnvironmentVariables[pair.Key]=pair.Value;
     using(var proc=new Process{StartInfo=info}){
       string graphicsError=null;
+      bool missingZstd=false,revocationOffline=false;
+      proc.ErrorDataReceived+=(s,e)=>{
+        if(e.Data!=null && (e.Data.IndexOf("CRYPT_E_REVOCATION_OFFLINE",StringComparison.OrdinalIgnoreCase)>=0 ||
+           e.Data.IndexOf("0x80092013",StringComparison.OrdinalIgnoreCase)>=0))revocationOffline=true;
+        if(e.Data!=null && e.Data.IndexOf("zstd",StringComparison.OrdinalIgnoreCase)>=0 &&
+           e.Data.IndexOf("unable to run program",StringComparison.OrdinalIgnoreCase)>=0)missingZstd=true;
+      };
       DataReceivedEventHandler log=(s,e)=>{if(e.Data==null)return;Report(e.Data);
        if(e.Data.StartsWith("[graphics-error] "))graphicsError=e.Data.Substring(17);
        if(e.Data.StartsWith("Compiled ")||e.Data.StartsWith("Linking "))Status(e.Data);};
@@ -151,24 +187,152 @@ static class Kit {
       if(proc.ExitCode==5&&graphicsError!=null)throw new IOException(graphicsError);
       if(proc.ExitCode==4&&args.StartsWith("Jennifer_VGA --"))
          throw new IOException("Invalid OutRun.ini. Restore settings or move the file aside. Your file was kept.");
-      Require(proc.ExitCode==0,Path.GetFileName(file)+" failed ("+proc.ExitCode+"). Check Local\\setup.log and free space.");
+      if(proc.ExitCode!=0&&revocationOffline&&Path.GetFileName(file)=="curl.exe")
+         throw new IOException("Windows could not reach a certificate revocation server (0x80092013). Run Prepare-Offline.cmd. If the error repeats, open Local\\Download-tools.html and follow the manual steps.");
+      if(proc.ExitCode!=0&&missingZstd&&Path.GetFileName(file)=="tar.exe")throw new MissingZstd();
+      Require(proc.ExitCode==0,Path.GetFileName(file)+" failed ("+proc.ExitCode+"). Check Local\\setup.log for details.");
+    }
+ }
+ // Some Windows tar builds need an external zstd filter. Use a verified,
+ // work-local executable only on those systems. Keep offline installs offline.
+ static string PrepareZstd(string work,string cache,string tar){
+    const string name=ZstdName;
+    const string sha=ZstdSha;
+    const string url=ZstdUrl;
+    const string member="zstd-v1.6.0-win64/zstd.exe";
+    Status("Windows tar needs Zstandard. Preparing the verified extractor.");
+    if(cache!=null)Require(File.Exists(Child(InputPath(cache),name)),
+       "Windows tar needs Zstandard. Add "+name+" to your offline package folder from "+url);
+    string zip=Fetch(work,cache,name,sha,url);
+    Run(tar,"-xf "+Q(zip)+" "+member,work);
+    File.Delete(zip);
+    return Child(work,member);
+ }
+ static string Fetch(string work,string cache,string name,string sha,string url){
+    string path=Child(work,name);
+    if(cache!=null){
+      string source=Child(InputPath(cache),name);
+      Require(File.Exists(source),"Missing "+name+" in the offline folder. Run Prepare-Offline.cmd again or move Offline away to use online setup.");
+      Plain(source);File.Copy(source,path);
+      File.SetAttributes(path,FileAttributes.Normal);
+    }else if(!TryCached(path,name,sha))Run(Path.Combine(Environment.SystemDirectory,"curl.exe"),
+       "-q -fsSL --proto =https --proto-redir =https --max-time 300 --retry 2 -o "+Q(path)+" "+Q(url),work);
+    Require(Hash(path)==sha,"Package verification failed. Get a fresh copy of "+name);
+    return path;
+ }
+ const string ZstdName="zstd-v1.6.0-win64.zip";
+ const string ZstdSha="d1b4337932739f4dca65c9e98517d1dc6724d6f378dfff2ebb0ead81b9e6d4f2";
+ const string ZstdUrl="https://github.com/meta/zstd/releases/download/v1.6.0/"+ZstdName;
+ const string RepoUrl="https://repo.msys2.org/mingw/mingw64/";
+ internal static readonly string Offline=Path.Combine(Root,"Offline");
+ // Check the package archives only. Never invoke a system MSYS2 toolchain
+ // or depend on its version. Fetch rechecks our private copy before use.
+ static bool TryCached(string path,string name,string sha){
+    foreach(string folder in new[]{Environment.GetEnvironmentVariable("SDX_PACKAGE_CACHE"),
+                                @"C:\msys64\var\cache\pacman\pkg",@"D:\msys64\var\cache\pacman\pkg"}){
+      if(String.IsNullOrWhiteSpace(folder)||!Directory.Exists(folder))continue;
+      try{
+        string from=Child(InputPath(folder),name);
+        if(!File.Exists(from))continue;
+        Plain(from);
+        if(Hash(from)!=sha)continue;
+        File.Copy(from,path);
+        File.SetAttributes(path,FileAttributes.Normal);
+        Report("Reused verified package "+name);
+        return true;
+      }catch(UnauthorizedAccessException){if(File.Exists(path))throw;}
+       catch(IOException){if(File.Exists(path))throw;}
+    }
+    return false;
+ }
+ static IEnumerable<string[]> RequiredPackages(){
+    foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
+       var col=row.Split(' ');string name=col[1];
+       Require(name.Length>0&&name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c))&&
+               col[0].Length==64&&col[0].All(Uri.IsHexDigit),"Invalid package entry.");
+       yield return new[]{name,col[0],RepoUrl+name};
+    }
+    yield return new[]{ZstdName,ZstdSha,ZstdUrl};
+ }
+ internal static void ManualLinks(){
+    string file=Child(Data,"Download-tools.html");Plain(file);
+    var html=new StringBuilder("<!doctype html><meta charset=utf-8><title>SDX offline setup</title>"+
+      "<style>body{font:17px/1.5 Segoe UI,sans-serif;max-width:950px;margin:3em auto;background:#10152e;color:#eef6ff}"+
+      "a{color:#7feafa}h1{color:#ffd05c}li{margin:1em 0;overflow-wrap:anywhere}code{font-size:14px}</style>"+
+      "<h1>SDX &middot; Offline setup</h1><p>Download each missing file from its official link. Keep the filenames and save the archives "+
+      "without unpacking them in <b>Offline</b> beside <b>Start.exe</b>. Use a different PC if certificate checks fail. "+
+      "Run <b>Prepare-Offline.cmd /local</b> again to verify without downloading. "+
+      "If the list is empty, the tools are ready. Run <b>Start.exe</b>.</p><ol>");
+    foreach(var item in RequiredPackages()){
+       string name=item[0],source=Child(Offline,name);
+       Plain(source);
+       if(File.Exists(source)&&Hash(source)==item[1])continue;
+       html.Append("<li><a href=\"").Append(item[2]).Append("\">").Append(name)
+           .Append("</a><br><code>SHA-256 ").Append(item[1]).Append("</code></li>");
+    }
+    File.WriteAllText(file,html.Append("</ol>").ToString(),Encoding.UTF8);
+ }
+ static void CachePackage(string work,string name,string sha,string url){
+    string dest=Child(Offline,name);
+    Plain(dest);
+    if(File.Exists(dest)){
+       Require(Hash(dest)==sha,"Wrong checksum. Move "+name+" out of Offline and retry.");
+       return;
+    }
+    Console.WriteLine("Preparing "+name);
+    string file=Fetch(work,null,name,sha,url);
+    File.Move(file,dest);
+ }
+ internal static void PrepareOffline(bool localOnly=false){
+    Plain(Offline);Directory.CreateDirectory(Offline);
+    string work=Path.Combine(Data,"fetch-"+Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(work);
+    try{
+       // Scan the entire local cache first. A TLS failure on one package
+       // should not leave other, already available packages on the list.
+       var missing=new List<string[]>();
+       foreach(var item in RequiredPackages()){
+          string dest=Child(Offline,item[0]);Plain(dest);
+          if(File.Exists(dest)){
+             Require(Hash(dest)==item[1],"Wrong checksum. Move "+item[0]+" out of Offline and retry.");
+             continue;
+          }
+          string candidate=Child(work,item[0]);
+          if(!TryCached(candidate,item[0],item[1])){missing.Add(item);continue;}
+          Require(Hash(candidate)==item[1],"Cached package changed. Retry with a verified copy.");
+          File.Move(candidate,dest);
+       }
+       if(localOnly&&missing.Count>0)
+          throw new IOException("Missing "+missing.Count+@" archives. Open Local\Download-tools.html. No network request was made.");
+       foreach(var item in missing)CachePackage(work,item[0],item[1],item[2]);
+       if(File.Exists(Child(Data,"Download-tools.html")))ManualLinks();
+       Report("Offline package set verified.");
+    }catch(Exception){
+       try{ManualLinks();Report(@"Open Local\Download-tools.html for the remaining downloads.");}
+       catch(Exception e){Report("Could not write manual links. "+e.Message);}
+       throw;
+    }finally{
+       foreach(string file in Directory.GetFiles(work))File.Delete(file);
+       Directory.Delete(work);
     }
  }
  static void Tools(string work,string cache){
+    string tar=Path.Combine(Environment.SystemDirectory,"tar.exe"),zstd=null;
     foreach(string row in File.ReadAllLines(Path.Combine(Root,"packages.lock"))){
-      var col=row.Split(' ');string name=col[1],path=Child(work,name);
+      var col=row.Split(' ');string name=col[1];
       Require(name.All(c=>Char.IsLetterOrDigit(c)||"._+-".Contains(c)),"Invalid package name.");
       Status("Preparing "+name.Substring(17).Split('-')[0]);
-      if(cache!=null){
-        File.Copy(Child(cache,name),path);
-        // Copies from read-only media must be deletable after extraction.
-        File.SetAttributes(path,FileAttributes.Normal);
+      string path=Fetch(work,cache,name,col[0],RepoUrl+name);
+      if(zstd==null){
+        try{Run(tar,"-xf "+Q(path)+" mingw64",work);}
+        catch(MissingZstd){zstd=PrepareZstd(work,cache,tar);}
       }
-      else Run(Path.Combine(Environment.SystemDirectory,"curl.exe"),
-         "-q -fsSL --proto =https --proto-redir =https --max-time 300 --retry 2 -o "+Q(path)+
-         " "+Q("https://repo.msys2.org/mingw/mingw64/"+name),work);
-      Require(Hash(path)==col[0],"Package verification failed. Get a fresh copy of "+name);
-      Run(Path.Combine(Environment.SystemDirectory,"tar.exe"),"-xf "+Q(path)+" mingw64",work);
+      if(zstd!=null){
+        string plain=Child(work,"package.tar");
+        Run(zstd,"-q -d "+Q(path)+" -o "+Q(plain),work);
+        Run(tar,"-xf "+Q(plain)+" mingw64",work);
+        File.Delete(plain);
+      }
       File.Delete(path);
     }
  }
@@ -248,15 +412,18 @@ static class Kit {
       }
       if(blocked!=null){
         keep=true;
-        throw new IOException("Rollback blocked. Recovery files kept in "+work+". "+blocked.Message,failure);
+        throw new IOException("Rollback blocked. Recovery files kept in "+RealDir(work)+". "+blocked.Message,failure);
       }
       throw;
     }
  }
  internal static void Install(string input,string cache,int screen,int style,int res,int hz){
+    if(cache==null&&Directory.Exists(Offline)){
+      Plain(Offline);cache=Offline;Report("Using Offline beside Start.exe. Downloads disabled.");
+    }
     CheckRoot();bool upgrade=File.Exists(Path.Combine(Game,"Jennifer_VGA"));
     string source=String.IsNullOrWhiteSpace(input)&&upgrade?Game:Find(input);
-    Require(new DriveInfo(Path.GetPathRoot(Data)).AvailableFreeSpace>3200000000L,"Allow at least 3.2 GB free for setup.");
+    Require(new DriveInfo(Path.GetPathRoot(RealDir(Root))).AvailableFreeSpace>3200000000L,"Allow at least 3.2 GB free for setup.");
     if(upgrade)PlainTree(Game);
     string work=Path.Combine(Data,"work-"+Guid.NewGuid().ToString("N").Substring(0,10));
     bool keep=false;
@@ -268,7 +435,7 @@ static class Kit {
       Tools(work,cache);
       string tool=Path.Combine(work,@"mingw64\bin\python.exe");
       Status("Building from your dump. This can take several minutes.");
-      Run(tool,"-IBu "+Q(Path.Combine(Root,@"src\build.py"))+" "+Q(Path.Combine(staging,"Jennifer_VGA")),work);
+      Run(tool,"-IBu "+Q(Path.Combine(Root,@"src\build.py"))+" "+Q(Path.Combine(staging,"Jennifer_VGA"))+" "+Q(work),work);
       Snapshot();
       if(File.Exists(Ini)){
         string old=File.ReadAllText(Ini);
@@ -292,6 +459,8 @@ static class Start {
  [DllImport("user32.dll")]static extern bool SetProcessDpiAwarenessContext(IntPtr c);
  [STAThread]static int Main(string[] args){
   try{
+   AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling",false);
+   AppContext.SetSwitch("Switch.System.IO.BlockLongPaths",false);
    SetProcessDpiAwarenessContext(new IntPtr(-4));
    Application.EnableVisualStyles();
    Kit.CheckRoot();
@@ -304,6 +473,9 @@ static class Start {
      if(args.Length==0&&Kit.Ready&&(Control.ModifierKeys&Keys.Shift)==0){Launch();return 0;}
      if(args.Length==0||args[0]=="--setup"){Application.Run(new Setup());return 0;}
      switch(args[0]){
+      case "--list-tools": Kit.ManualLinks();Console.WriteLine(@"Open Local\Download-tools.html");break;
+      case "--download-tools": Kit.PrepareOffline();break;
+      case "--local-tools": Kit.PrepareOffline(true);break;
       case "--install": Kit.Install(args[1],args.Length>2?args[2]:null,0,2,2,60);break;
       case "--upgrade": Kit.Install(null,args.Length>1?args[1]:null,Kit.Number(Kit.Monitor,0),-1,-1,-1);break;
       case "--graphics": Kit.Graphics();Console.WriteLine("Graphics check passed.");break;

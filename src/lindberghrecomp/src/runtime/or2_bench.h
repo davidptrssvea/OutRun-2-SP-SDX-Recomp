@@ -9,7 +9,7 @@ static void benchPanel(HDC dc,HFONT item,HFONT hint,COLORREF ice,COLORREF gold,C
  static unsigned sorted[VS_SAMPLES];
  const wchar_t *head[]={L"SEAT",L"SEC",L"FPS",L"P99 ms",L"MAX ms",L"MISSED"};
  int x[]={45,128,222,327,435,558};
- pause_text(dc,hint,34,98,row==0?flowHint():row==1?L"First 75 s of driving, excluding pauses":row==2?L"Clear results for both cars":L"Save and return to Pit stop",ice);
+ pause_text(dc,hint,34,98,row==0?flowHint():row==1?syncHint():row==2?L"First 75 s of driving, excluding pauses":row==3?L"Clear results for both cars":L"Save and return to Pit stop",ice);
  for(int j=0;j<6;j++)pause_text(dc,hint,x[j],144,head[j],ice);
  for(int k=0;k<2;k++){
   SeatTimings *a=&pair->timings[k];

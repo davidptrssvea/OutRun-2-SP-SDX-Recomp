@@ -83,6 +83,10 @@ static void flowInterpose(void){
  if(pair&&(!inRace()||flow.hz<119||flow.ready<0))InterlockedExchange(&pair->readyAt[split_id-1],0);
  if(course_loading()){flowWarm=0;flowInit();}
  if(!inRace()||g_pause_requested||retry_loading()||flow.captured!=g_frame){flowReset();return;}
+ /* The solo SDR swap chain is already live from the title screen.
+    Start as soon as two consecutive race images exist. Preserve the
+    warm-up on output paths that still switch surfaces at race entry. */
+ if(!pair&&hdr.state==PRESENT_SPLIT_SDR&&hdr.swap&&flow.ready==1)flowWarm=30;
  if(flowWarm<30){++flowWarm;return;}
  if(flow.prior+1!=g_frame)return;
  flowNoOutput=hdr.state<=0;
@@ -113,7 +117,7 @@ static void flowInterpose(void){
  if(!hdrPresent(w,h,&limit)){
   if(directSource)or2_fxaa(directSource,0);
   if(limit){glFlush();pace();}
-  SDL_GL_SwapWindow(g_win.win);
+  swapGL(g_win.win,0);
  }
  flowStamp(0,0);if(pair)seatSample(0);
  glBindFramebuffer(GL_FRAMEBUFFER,fb);

@@ -24,6 +24,8 @@ typedef struct {
  SeatTimings timings[2];
  volatile LONG camera,photoOp,photoResult;
  Viewfinder request;
+ volatile LONG syncChoice; /* zero until first Apply, then 1 off / 2 on */
+ volatile LONG wheelControl;
 } LocalPair;
 static LocalPair *pair;
 int split_id,split_vertical,split_keyboard;
@@ -101,6 +103,19 @@ static void split_log(void){
    if(active!=top){SDL_SetWindowAlwaysOnTop(g_win.win,active?SDL_TRUE:SDL_FALSE);top=active;}
  }
  static int last=-1;int mode=rd32(GVA(0x8303cf4));
+ // Track each cabinet's independent stage loader through a fork. Keep the
+ // previous sample in this process only. No changes to the link packet.
+ if(mode==15){
+   static unsigned previous=~0u;
+   unsigned a=GVA(0x8264540),b=GVA(0x8279da0);
+   unsigned flags=rd32(a)|(rd32(a+4)<<8)|(rd32(a+8)<<16)|(rd32(a+16)<<24);
+   if(mode!=last||flags!=previous||g_frame%75==0){
+     fprintf(stderr,"[route] f%u seq%ld stage%u segment%u load%u/%u/%u display%u scene%u fork%u\n",
+       g_frame,serial,rd32(b+0x70),rd16(b+0x6c),rd32(a),rd32(a+4),rd32(a+8),
+       rd32(a+16),rd32(a+0x12c),rd32(a+0x130));
+     previous=flags;
+   }
+ }
  if(mode!=last||g_frame%150==0){
    fprintf(stderr,"[vs] f%u seq%ld mode%d init%d active%d err%d nodes%d slot%d spd%.1f\n",g_frame,serial,mode,rd32(GVA(0x870b990)),rd8(GVA(0x870b505)),rd8(GVA(0x870b500)),rd8(GVA(0x870b507)),rd8(GVA(0x870cf90)),rdss(GVA(0x827a150)));last=mode;
  }

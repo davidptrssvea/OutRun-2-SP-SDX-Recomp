@@ -35,9 +35,7 @@ static void saveGarage(void){
 }
 static int loadGarage(int historyOnly){
  wchar_t dir[MAX_PATH],path[MAX_PATH];
- DWORD n=GetModuleFileNameW(NULL,dir,MAX_PATH);
- if(!n||n>MAX_PATH-72)return 0;
- *wcsrchr(dir,L'\\')=0;*wcsrchr(dir,L'\\')=0;
+ wcscpy(dir,localRoot.path);
  if(probe)wcscat(dir,L"\\qaMenu");
  swprintf(path,MAX_PATH,L"%ls\\OutRun.ini.records",dir);
  FILE *f=_wfopen(path,L"r");

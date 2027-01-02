@@ -45,6 +45,7 @@
 #endif
 
 #include "lindbergh_rt.h"
+#include "or2_board.h"
 
 /* ---- memory ----
  *
@@ -1291,7 +1292,8 @@ static int host_device_refused(const char *path)
 
 static void h_open(CPU *c)
 {
-    int fd = rideboard_open(ASTR(0));
+    int fd = or2_board_open(ASTR(0));
+    if (fd < 0) fd = rideboard_open(ASTR(0));
     if (fd < 0 && host_device_refused(ASTR(0))) {
         if (g_guest_errno) *g_guest_errno = 2;     /* ENOENT: no such device here */
         if (getenv("LINDBERGH_OPENS"))
@@ -1316,21 +1318,24 @@ static void h_open(CPU *c)
 }
 static void h_close(CPU *c)
 {
+    if (or2_board_is(AI32(0))) { RET(0); return; }
     if (rideboard_is(AI32(0))) { rideboard_close(); RET(0); return; }
     RET(_close(AI32(0)));
 }
 static void h_read(CPU *c)
 {
+    if (or2_board_is(AI32(0))) { RET(or2_board_read(APTR(1), A32(2))); return; }
     if (rideboard_is(AI32(0))) { RET(rideboard_read(APTR(1), A32(2))); return; }
     RET(_read(AI32(0), APTR(1), A32(2)));
 }
 static void h_write(CPU *c)
 {
+    if (or2_board_is(AI32(0))) { RET(or2_board_write(APTR(1), A32(2))); return; }
     if (rideboard_is(AI32(0))) { RET(rideboard_write(APTR(1), A32(2))); return; }
     RET(_write(AI32(0), APTR(1), A32(2)));
 }
 static void h_lseek(CPU *c) { RET(_lseek(AI32(0), (long)AI32(1), AI32(2))); }
-static void h_ioctl(CPU *c) { RET(-1); }
+static void h_ioctl(CPU *c) { RET(or2_board_is(AI32(0)) ? or2_board_ioctl(A32(1), A32(2)) : -1); }
 static void h_unlink(CPU *c) { RET(_unlink(ASTR(0))); }
 static void h_mkdir(CPU *c)  { RET(_mkdir(ASTR(0))); }
 
@@ -1964,10 +1969,12 @@ static void h_lseek64(CPU *c)
     c->eax = (uint32_t)r;
     c->edx = (uint32_t)((uint64_t)r >> 32);
 }
-/* select() on no descriptors is how the game sleeps; it never waits on real
- * ones here, so sleep for the timeout and report nothing ready. */
+/* select() on no descriptors is how the game sleeps. The wheel boards are the
+ * only ones it can wait on here: otherwise sleep for the timeout and report nothing ready. */
 static void h_select(CPU *c)
 {
+    int ready = or2_board_select(A32(0), A32(1), A32(2), A32(3));
+    if (ready) { RET(ready); return; }
     uint32_t tv = A32(4);
     if (tv) {
         uint32_t us = rd32(tv) * 1000000u + rd32(tv + 4);

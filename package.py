@@ -1,11 +1,11 @@
 """Package reviewed files only. Run on Windows from a checkout with Python 3.10+."""
 from pathlib import Path
-import hashlib, os, re, subprocess, tempfile, zipfile
+import hashlib, os, re, shutil, subprocess, tempfile, zipfile
 
 root = Path(__file__).resolve().parent
 listing = root / 'release.lock'
 dist = root / 'dist'
-version = '0.8.0-rc4'
+version = '0.8.0-rc5-fix3'
 def require(ok, message):
     if not ok:
         raise SystemExit(message)
@@ -33,8 +33,8 @@ def validate():
                 name.lower() not in {x.lower() for x in approved}, 'Unsafe member '+name)
         path = root / name
         require(path.resolve()==path and path.is_file(), 'Missing or linked member '+name)
-        require(path.suffix in {'.md','.txt','.cmd','.py','.cs','.c','.h','.json','.lock'} or
-                path.name in {'LICENSE','.gitignore','.gitattributes'}, 'Unexpected type '+name)
+        require(path.suffix in {'.md','.txt','.cmd','.py','.cs','.c','.cpp','.h','.json','.lock'} or
+                path.name in {'LICENSE','.gitignore','.gitattributes'} or name=='SetupHost.exe.config', 'Unexpected type '+name)
         require(not path.name.lower().startswith(('recomp_funcs_','recomp_symbols','recomp_imports','recomp_gl_thunks','recomp_plt')),name)
         data = path.read_bytes()
         require(checksum not in originals and name.lower() not in paths, 'Original game file '+name)
@@ -51,11 +51,11 @@ def write(kind, files):
     target = dist/(name+'.zip')
     with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
         for path,data in sorted(files.items()):
-            z.writestr('SDX/'+path,data)
+            z.writestr('SDX-RC5-Fix3/'+path,data)
     with zipfile.ZipFile(target) as z:
         require(z.testzip() is None and len(z.infolist())==len(files),'ZIP failed')
         for path,data in files.items():
-            require(z.read('SDX/'+path)==data,'Member verification failed')
+            require(z.read('SDX-RC5-Fix3/'+path)==data,'Member verification failed')
     print(target.name,len(files),'entries',target.stat().st_size,'bytes')
     return digest(target.read_bytes())+'  '+target.name+'\n'
 
@@ -68,13 +68,21 @@ if __name__=='__main__':
         tree=Path(d)
         # Rebuild from the approved text in an empty location. Do not copy
         # any existing EXE, compiled game, executable resource or game data.
-        for f in ('Kit.cs','Setup.cs'):
+        for f in ('Kit.cs','Setup.cs','portable_path.h','entry.c'):
             (tree/f).write_bytes(files['src/'+f])
         csc=Path(os.environ['SystemRoot'])/'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
         subprocess.run([csc,'/noconfig','/nologo','/target:winexe','/platform:x64','/optimize+',
-                        '/codepage:65001','/out:Start.exe','/r:System.dll','/r:System.Core.dll',
+                        '/codepage:65001','/out:SetupHost.exe','/r:System.dll','/r:System.Core.dll',
                         '/r:System.Windows.Forms.dll','/r:System.Drawing.dll','Kit.cs','Setup.cs'],
                        cwd=tree,check=True)
-        files['Start.exe']=(tree/'Start.exe').read_bytes()
+        compiler = os.environ.get('SDX_GCC') or shutil.which('gcc.exe')
+        require(compiler and Path(compiler).is_file(),
+                'Set SDX_GCC to the path of a MinGW-w64 x64 gcc.exe')
+        gcc = Path(compiler).resolve()
+        env = dict(os.environ, PATH=str(gcc.parent)+os.pathsep+os.environ['PATH'])
+        subprocess.run([gcc,'-m64','-Os','-s','-municode','-mwindows','-static-libgcc',
+                        'entry.c','-o','Start.exe','-lole32','-luuid'],cwd=tree,env=env,check=True)
+        for f in ('Start.exe','SetupHost.exe'):
+            files[f]=(tree/f).read_bytes()
     sums+=write('Portable-win64',files)
     (dist/('SHA256SUMS-'+version+'.txt')).write_text(sums,encoding='ascii')

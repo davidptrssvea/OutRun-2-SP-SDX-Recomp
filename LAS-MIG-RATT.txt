@@ -1,0 +1,114 @@
+OUTRUN 2 SP SDX     /     RATTEST 09
+Windows x64, experimentell version baserad på RC4 och PR 2 + 3.
+
+KOM IGÅNG
+• Packa upp i en ny skrivbar mapp. Håll testet separat från RC4.
+  Kör Start.exe. Du behöver egna uppackade SDX 1.003-filer.
+  Välj spelmappen, Verify och Build & install i så fall.
+• Anslut en ratt med pedaler och ström före start.
+  Kontrollera i joy.cpl att ratten och pedalerna känns igen.
+  Låt ratten göra klart sin egen kalibrering. Ha tangentbordet nära.
+• Håll Shift vid start för att välja skärm och grafik. Testversionen
+  börjar i 1080p och 60 Hz. Guidens XInput-rutor gäller handkontroller.
+
+NYTT I RATTEST 09
+• Enhanced väljs för kända Logitech- och Thrustmaster-profiler om inget
+  metodval redan har sparats. Spelets kraft är av som förval.
+• T300RS, G29, G920, G923 och RS50 har knappförslag för kända enheter.
+  Efter kalibrering laddar M förslaget. B ger manuell mappning.
+  Kontrollera knapparna på din ratt och spara med Enter.
+• Pausa och välj Drivers & feedback → FFB method & setup.
+  Den gula raden visar tillämpad metod och rattstatus.
+  Prova Centring strength på 100 och 125 % i samma kurva.
+  Reglaget går från 50 till 200 % och påverkar bara centreringen i loppet.
+• Compare methods visar drivrutinens svar för varje metod. Välj med
+  vänster/höger. Starta Test spring eller Test vibration med Enter.
+  Testrutan mäter inte den fysiska kraften. Esc återställer körläget.
+  Välj Use in setup och sedan Apply settings för att spara ett byte.
+• Korta kantstenskontakter klingar av under 90 ms i Enhanced och
+  Direct Drive med Physics eller Combined. Testa både ett och två hjul.
+
+ÖVRIGA RATTINSTÄLLNINGAR
+• Välj PC-läge på Logitech RS50 eller MOZA R12 före start. Tryck W.
+  Välj basen med Tab, separata pedaler med J och växelspak med K.
+  Granska enheterna i Local\Wheel-check.txt om F inte ger 5 %.
+• Öppna Drivers & feedback → FFB method & setup i pausmenyn.
+  Classic behåller tidigare rattkänsla. Enhanced beräknar fjädern
+  i spelet. Direct Drive använder DirectInput för en samlad kraft.
+• Om styrningen känns svag, prova FFB boost på 125 % i samma kurva.
+  Välj Apply settings. Reglaget gäller alla rattar under körning.
+  100 % ger ursprunglig styrka. Förstärkningen avtar mot krafttaket.
+  Testpulsen, fjädertestet och gränsen i startprogrammet är oförändrade.
+
+TIDIGARE FÖRBÄTTRINGAR
+• Vid en knappkrock visar B vilken funktion som redan har knappen.
+  Tryck igen för att flytta den eller Enter för att hoppa över
+  och rensa den aktuella funktionen. Spårbyte gäller under loppet.
+• K väljer en separat USB-spak. H lär in växlarna 1 till 6 i ordning.
+  Gå via friläge mellan växlarna. Spara med Enter. Välj MT i spelet.
+  Lägg spaken i friläge vid start och efter paus. Då styr paddlarna.
+  Med växel i tar spaken över. Koppling, sjua och back saknar stöd.
+• Tyre skid i Audio mixer justerar däcksladd. Standard är 100 %.
+  Edge motion blur finns under Scene detail och är av från början.
+
+INSTÄLLNINGAR
+• W öppnar inställningarna. Tab växlar USB-enhet om ratten saknas.
+  Universalprofilen har ingen FFB. KD3 känns igen via produktnamnet.
+• J väljer pedaler i rattbasen eller en separat USB-enhet och startar
+  om kalibreringen. K i förhandsvisningen väljer USB-växelspak.
+  Tryck S och lär in uppväxling, neutralläge och nedväxling.
+• T öppnar finjustering. Ändra rattutslag, dödzoner, centrering,
+  dämpning och FFB-gräns med pilarna. 50 % ger fullt rattutslag i
+  spelet efter halva den kalibrerade rörelsen. Enter går tillbaka.
+• E skriver över Local\Wheel-share.txt med vald profil. I läser in
+  filen för samma modell och pedaltyp utan att aktivera FFB.
+  Välj USB-enheter lokalt. Granska staplarna innan du sparar.
+• Håll bromsen inne på musikvalsskärmen och växla för att ändra
+  ljudbalansen. På Xbox används LT och styrkorset upp eller ned.
+
+RATTPROFILER
+Välj 1, 2 eller 3 i Wheel setup. En ny profil kopierar den färdiga
+kalibreringen med rattkrafterna avstängda. Enter i förhandsvisningen
+sparar bara vald profil. Esc avbryter. R startar om kalibreringen.
+Senast sparade profil väljs automatiskt för samma ratt.
+
+KALIBRERING I STARTMENYN
+1. Välj Wheel setup eller tryck W. Guiden öppnas automatiskt första
+   gången en stödd ratt hittas. Esc går tillbaka utan att spara.
+2. Trampa ner och släpp varje pedal en gång. Centrera ratten, släpp båda
+   pedalerna och tryck Enter. Håll sedan ratten vid önskat vänsterutslag
+   och tryck Enter. Gör likadant åt höger.
+3. Centrera ratten. Håll full gas och tryck Enter. Släpp gasen.
+   Håll bromsen nere så långt du vill räkna som full broms, tryck Enter.
+4. Kontrollera staplarna. Vid vila ska de stå på 0 %. Vänster ger minus
+   och höger plus. Gas och broms ska var för sig nå 100 %. R börjar om.
+   Med en gemensam pedalaxel kan gas och broms inte användas samtidigt.
+5. B låter dig tilldela knappar och växelpaddlar i tur och ordning.
+   Tryck Enter för att hoppa över en knapp. Esc avslutar knappvalet.
+   Select / View väljer i menyn och byter kamera under loppet.
+   Tangentbordet fungerar också. Enter startar och Esc pausar.
+6. P väljer rattens plats om ni spelar Split Screen med en handkontroll.
+   Med tangentbord som spelare 2 kör spelare 1 alltid med ratten.
+7. Enter sparar till Local\Wheel-<enhets-ID>.ini. Börja i Single Player.
+   Om en pedal är inaktiv efter start, släpp den helt en gång.
+
+FORCE FEEDBACK
+• Kör först med spelets krafter av. Vid test, gå in i Wheel setup igen.
+  F växlar mellan av, 5 %, 10 % och 20 %. Börja med 5 % och spara
+  med Enter. Gränsen gäller spelets signal, inte uppmätt vridmoment.
+  Rattens drivrutin kan ha egen centrering.
+• F8 avbryter spelets rattkrafter för den pågående spelprocessen.
+  Välj Off med F och spara i Wheel setup innan du startar ett nytt spel
+  om du vill att de ska förbli av. Avbryt om krafterna går åt fel håll.
+• Under pausmenyns Drivers & feedback finns styrka och tre lägen.
+  Physics beräknar effekter från bilen. Original använder arkadspelets
+  kommandon. Combined blandar dem. Original och Combined kan kräva
+  omstart. Om drivrutinen saknar stöd går det att köra utan rattkrafter.
+• Detta är ett hårdvarutest. Stödet har inte verifierats med en fysisk
+  ratt. Det gäller en ratt åt gången.
+
+ANTECKNA GÄRNA
+Modell, Windows-version, drivrutin, om staplarna visar rätt,
+styrkänsla i kurvor, paus och Alt+Tab. För felsökning finns raderna
+[wheel] i Local\runtime.log eller Local\versus-p1.log och versus-p2.log.
+Dela inga spelfiler, sparfiler eller privata sökvägar.

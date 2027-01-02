@@ -15,25 +15,39 @@ static void padKey(char key[640],SDL_GameController *p){
 }
 static void pad_event(const SDL_Event *e){
  if(e->type==SDL_CONTROLLERDEVICEADDED){
-  int ix=e->cdevice.which;
+  int ix=e->cdevice.which;if(wtPeripheral(ix))return;
   if((virtual_pad[0]||virtual_pad[1])&&!SDL_JoystickIsVirtual(ix))return;
   SDL_JoystickID id=SDL_JoystickGetDeviceInstanceID(ix);
   if(id<0||isPad(0,id)||isPad(1,id))return;
+  /* The launcher passes the same calibrated GUID to both processes.
+     Decide who owns the device BEFORE DirectInput requests exclusive access. */
+  int fixed=-1;
+  if(wtActive){
+   int wheelSeat=split_id&&!split_keyboard?wt.seat:0;
+   fixed=wtIndex(ix)?wheelSeat:1-wheelSeat;
+   if((split_id&&fixed!=split_id-1)||(split_keyboard&&fixed)||g_pad[fixed])return;
+  }
   SDL_GameController *p=SDL_GameControllerOpen(ix);if(!p)return;
+  if(wtPad(p)&&!wtValid(&wt,SDL_JoystickNumAxes(SDL_GameControllerGetJoystick(p)))){
+   fprintf(stderr,"[wheel] axis layout changed, recalibrate in Wheel setup\n");
+   SDL_GameControllerClose(p);return;
+  }
   int i=-1;char key[640];padKey(key,p);
   for(int s=0;s<(split_keyboard?1:2);s++){
-   if(g_pad[s])continue;
+   if(g_pad[s]||(fixed>=0&&s!=fixed))continue;
    if(i<0)i=s;
    if(!strcmp(reservation[s],key)){i=s;break;}
   }
   if(i<0){SDL_GameControllerClose(p);return;}
-  g_pad[i]=p;strcpy(reservation[i],key);
+  g_pad[i]=p;strcpy(reservation[i],key);wheelOpen(i);
   if(pair&&i==split_id-1)InterlockedOr(&pair->connected,1<<i);
   fprintf(stderr,"[pad] player %d id %d: %s\n",i+1,id,SDL_GameControllerName(p));
  }else if(e->type==SDL_CONTROLLERDEVICEREMOVED){
   for(int i=0;i<2;i++)if(isPad(i,e->cdevice.which)){
    int active=i==pad_slot(driver_id());
    if(i==rumbling||i==triggerSlot)stop_motors();
+   if(wtPad(g_pad[i])){wtCloseLever();wtClosePedals();}
+   wheelClose(i);
    SDL_GameControllerClose(g_pad[i]);g_pad[i]=NULL;
    if(pair&&i==split_id-1)InterlockedAnd(&pair->connected,~(1<<i));
    if(active&&(inRace()||course_loading())){

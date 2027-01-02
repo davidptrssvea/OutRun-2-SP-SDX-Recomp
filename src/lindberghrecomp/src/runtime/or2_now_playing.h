@@ -118,8 +118,16 @@ static void draw_card(int splitCard){
    glPopClientAttrib();glBindBuffer(GL_PIXEL_UNPACK_BUFFER,unpack);
  }
  if(cached[splitCard]==key){
+   unsigned to;int port[4];float eye[16];
+   const int winW=w,winH=h;
+   for(int pass=0;stereo_overlay(pass,winW,winH,&to,port,eye);pass++){
+   w=to?or2_w:winW;h=to?or2_h:winH;
+   vw=w;vh=h;if(w*or2_h>h*or2_w)vw=h*or2_w/or2_h;else vh=w*or2_h/or2_w;
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER,to);glDrawBuffer(to?GL_COLOR_ATTACHMENT0:GL_BACK);
+   glViewport(port[0],port[1],port[2],port[3]);
+   glScissor(port[0],port[1],port[2],port[3]);glEnable(GL_SCISSOR_TEST);
    glMatrixMode(GL_TEXTURE);glPushMatrix();glLoadIdentity();
-   glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadIdentity();glOrtho(0,w,h,0,-1,1);
+   glMatrixMode(GL_PROJECTION);glPushMatrix();glLoadMatrixf(eye);glOrtho(0,w,h,0,-1,1);
    glMatrixMode(GL_MODELVIEW);glPushMatrix();glLoadIdentity();
    float width=.538f*vh,height=width*134/700;
    float x=(w+vw)*.5f-width-.048f*vh+(1-alpha)*.045f*vh,y=(h+vh)*.5f-height-.052f*vh;
@@ -136,6 +144,8 @@ static void draw_card(int splitCard){
    glColor4f(0,0,0,.32f*alpha);pause_quad(x+.004f*vh,y+.006f*vh,width,height,0);
    glColor4f(1,1,1,alpha);pause_quad(x,y,width,height,0);
    glPopMatrix();glMatrixMode(GL_PROJECTION);glPopMatrix();glMatrixMode(GL_TEXTURE);glPopMatrix();
+   }
+   glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
  }
  glPopAttrib();glUseProgram(program);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb);
 }

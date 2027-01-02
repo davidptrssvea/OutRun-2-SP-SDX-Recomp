@@ -239,6 +239,7 @@ static void on_abort_signal(int sig)
 static void on_exit_note(void)
 {
     fprintf(stderr, "[exit] process is exiting\n");
+    { extern void stereo_exit(void); stereo_exit(); }   /* registered first, so this runs last */
     fflush(stderr);
 }
 

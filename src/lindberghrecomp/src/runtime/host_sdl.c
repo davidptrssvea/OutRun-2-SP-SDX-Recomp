@@ -77,7 +77,7 @@ static int hotd4_special_menu(void){const char *v=getenv("HOTD4SP_MENU");return 
 #if defined(_WIN64) && !defined(LINDBERGH_OPENXR) && !defined(LINDBERGH_VULKAN)
 #define HOTD4_DESKTOP_PAUSE 1
 #include "hotd4_controls.h"
-static int g_pause_requested;
+static int g_pause_requested,operatorPanel;
 static void sinden_border_draw(int width, int height);
 static int extra_crosshair_draw(float x, float y, float scale);
 static int crosshair_size_get(void);
@@ -356,6 +356,7 @@ static const unsigned CAB_OF[ACT_COUNT] = {
  * 8-way lever, A/B/X are buttons 1-3, Y is button 4, Start is start and Back
  * a coin. A gun game reads the same switches, so they do no harm there. */
 #include "or2_split.h"
+#include "../../../wheel_input.h"
 #include "or2_config.h"
 #include "or2_deluxe.h"
 #include "or2_scene.h"
@@ -459,39 +460,53 @@ static void notice_pad(int i){
    else if(active)noticeConsumed[i]|=mask;
  }
 }
+/* Shared with the operator monitor. A paused preview must not advance
+   the race's key ramp or alter any latched cabinet switches. */
+static int mappedSteering(SDL_GameController *pad,const ORSettings *o,const WTProfile *profile){
+ int wheel=wtPad(pad);
+ int x=wheel?wtSteer(profile,SDL_JoystickGetAxis(SDL_GameControllerGetJoystick(pad),profile->steer)):
+     pad?SDL_GameControllerGetAxis(pad,o->stick?SDL_CONTROLLER_AXIS_RIGHTX:SDL_CONTROLLER_AXIS_LEFTX):0;
+ int dz=wheel?0:o->dead*32767/100,sign=x<0?-1:1;
+ if(abs(x)<=dz)return 0;
+ int magnitude=(int)((abs(x)-dz)*32767.0/(32767-dz));
+ if(o->sensitivity==100)return sign*SDL_min(magnitude,32768);
+ return sign*(int)(32767.f*powf(fminf(1.f,magnitude/32767.f),100.f/o->sensitivity));
+}
+static int keyboardSteering(int x,int ramp){
+ int target=31000*((!!race_key(1))-(!!race_key(0)));
+ int step=ramp?(31000+ramp-1)/ramp:62000;
+ if(!target)step*=2;
+ return x+SDL_clamp(target-x,-step,step);
+}
+#include "or2_vrpad.h"
 unsigned or2_axis(unsigned ch){
  if(ch>=8)return 0;
  int seat=ch/4;ch%=4;
  if(ch==3)return 32768;
+ /* The start-up centres the wheels itself. Nothing turns them here. */
+ if(!ch&&or2_board_starting())return 32768;
  int active=driver_id();
  int dual=!split_id&&g_pad[0]&&g_pad[1]&&!current.shared;
  if(!dual && seat!=active)return ch?0:32768;
  SDL_GameController *pad=split_keyboard&&split_id==2?NULL:g_pad[pad_slot(seat)];
- int x=pad?SDL_GameControllerGetAxis(pad,current.stick?SDL_CONTROLLER_AXIS_RIGHTX:SDL_CONTROLLER_AXIS_LEFTX):0;
- int dz=current.dead*32767/100;int sign=x<0?-1:1;x=abs(x)<=dz?0:sign*(int)((abs(x)-dz)*32767.0/(32767-dz));if(x< -32768)x=-32768;
  if(ch==0){
-   if(x&&current.sensitivity!=100){
-     float a=fminf(1.f,fabsf((float)x)/32767.f);
-     x=sign*(int)(32767.f*powf(a,100.f/current.sensitivity));
-   }
+   int x=mappedSteering(pad,&current,&wt);
    static unsigned last=~0u;static int keyX,lastSeat=-1;
    if(seat==active){
      if(last!=g_frame||seat!=lastSeat){
        if(seat!=lastSeat)keyX=0;
        last=g_frame;lastSeat=seat;
-       int target=31000*((!!race_key(1))-(!!race_key(0)));
-       int step=current.ramp?(31000+current.ramp-1)/current.ramp:62000;
-       if(!target)step*=2;
-       int diff=target-keyX;
-       keyX+=diff>step?step:diff< -step?-step:diff;
+       keyX=keyboardSteering(keyX,current.ramp);
      }
      if(keyX)x=keyX;
+     if(!x&&!split_id&&vrDrives())x=(int)(32000*vrSteer);
    }
    return 32768+x;
  }
  if(ch==1||ch==2){
  int v=pedal(pad,ch-1);
  if(seat==active && race_key(ch+1))v=32767;
+ if(seat==active && !split_id && vrDrives())v=max(v,(int)(32767*(ch==1?vrPad.gas:vrPad.brake)));
  if(seat==active && getenv("OR2_TEST") && ch==1 && g_frame>1100 && (g_frame%180<65 || (getenv("OR2_DRIVE") && g_frame>1700)))v=32767;
  return v>0?2*v:0;
  }
@@ -503,7 +518,7 @@ static unsigned pad_bits(SDL_GameController *p, int *coin,unsigned blocked)
 {
     unsigned b = 0;
     if(!(blocked&(1u<<5)) && pedal(p,5)>16000)b|=CAB_P1_TRIGGER;
-    if(!(blocked&(1u<<3)) && !(inRace()&&current.pad[3]==SDL_CONTROLLER_BUTTON_START)
+    if(!(blocked&(1u<<3)) && !(inRace()&&(wtPad(p)||current.pad[3]==SDL_CONTROLLER_BUTTON_START))
        && pedal(p,3)>16000)b|=CAB_P1_START;
     if(!(blocked&(1u<<6)) && pedal(p,6)>16000)b|=CAB_P1_UP;
     if(!(blocked&(1u<<7)) && pedal(p,7)>16000)b|=CAB_P1_DOWN;
@@ -522,6 +537,7 @@ static unsigned as_p2(unsigned b)
     return (b & CAB_P1_START ? CAB_P2_START : 0) | (b & gun) << CAB_P2_SHIFT | (b & joy) << CAB_P2_JOY_SHIFT;
 }
 
+static void wtCloseLever(void);
 #include "or2_rescue.h"
 
 /* One step on press. Track both pads so a held input cannot fire on handover. */
@@ -535,16 +551,59 @@ static void track_poll(int slot,int sync){
    if(pedal(pad,PAD_PREV+k)>threshold)held|=1u<<k;
  }
  unsigned press=held&~trackHeld[slot];trackHeld[slot]=held;
+ if(vrLive&&stereo_wheel()&&(vrPad.grip[0]>.2f||vrPad.grip[1]>.2f))return;   /* holding on to the wheel */
  if(split_id==2||sync||!press||held==3||slot!=pad_slot(driver_id())||!inRace()||g_pause_requested)return;
  int now=or2_request>=0&&or2_request<15?or2_request:radioLive();
  int n=15+fileCount;
  if(now<0||now>=n)now=press==1?0:n-1;
  tuneTrack((now+(press==1?n-1:1))%n);
 }
+static SDL_Joystick *wtLever;
+static int wtLeverArmed;
+static WTGate wtGate;
+static void wtCloseLever(void){
+ if(wtLever)SDL_JoystickClose(wtLever);
+ wtLever=NULL;wtLeverArmed=0;wtGate=(WTGate){0};
+}
+static int wtReadLever(SDL_GameController *p,int *block){
+ *block=0;
+ if(!wtActive||(!wt.lever[0]&&!wt.gate[0])||!wtPad(p)){wtLeverArmed=0;wtGate=(WTGate){0};return 0;}
+ if(wtLever&&!SDL_JoystickGetAttached(wtLever))wtCloseLever();
+ if(!wtLever){
+   static Uint32 next;
+   Uint32 now=SDL_GetTicks();
+   if(next&&!SDL_TICKS_PASSED(now,next))return 0;
+   next=now+1000;wtLever=*wt.shifter?wtOpenGuid(wt.shifter):wtOpenLever();
+   if(!wtLever)return 0;
+   fprintf(stderr,"[wheel] USB shifter connected, %d buttons\n",SDL_JoystickNumButtons(wtLever));
+ }
+ if(wt.gate[0]){
+   unsigned car=GVA(0x8279da0);
+   int active=inRace()&&!g_pause_requested&&!notice_active()&&wtForeground()&&rd8(car+12)==1;
+   return wtGateStep(&wtGate,wtGateRead(wtLever,&wt),(int)rd32(car+0x3c0),active,g_frame,block);
+ }
+ int balancing=rd32(GVA(0x8303cf4))==10&&pedal(p,1)>16000;
+ return wtLeverStep(wtLever,&wt,(inRace()||balancing)&&!g_pause_requested&&!notice_active(),&wtLeverArmed);
+}
 static void pad_poll(void)
 {
-    static int coin_was[2];
+    static int coin_was[2],vr_coin;
     unsigned held = 0;
+    if(!split_id){
+        int coin;vrpad_poll();
+        vrpad_view();
+        unsigned b=vrpad_bits(&coin);
+        held|=b|(driver_id()?as_p2(b):0);
+        if(coin&&!vr_coin)g_cab.coins[0]++;
+        vr_coin=coin;
+        static int turned;
+        const float *s=vrPad.stick[1];int side=vrDrives()&&!vrSeatHeld&&fabsf(s[0])>(turned?.35f:.7f)&&fabsf(s[1])<.6f?s[0]>0?1:-1:0;
+        if(side&&!turned&&inRace()&&!g_pause_requested){
+            int now=or2_request>=0&&or2_request<15?or2_request:radioLive(),n=15+fileCount;
+            tuneTrack(now<0||now>=n?side>0?0:n-1:(now+side+n)%n);
+        }
+        turned=side;
+    }
     for (int i = 0; i < 2; i++) {
         int coin = 0;
         if(split_id&&(i!=split_id-1||(split_id==2&&split_keyboard)))continue;
@@ -552,7 +611,12 @@ static void pad_poll(void)
         track_poll(i,0);
         if (g_pad[i]) {
             unsigned b = pad_bits(g_pad[i], &coin,noticeConsumed[i]);
-            if(i==pad_slot(driver_id()))held |= b | (driver_id()?as_p2(b):0);
+            if(i==pad_slot(driver_id())){
+                int block,shift=wtReadLever(g_pad[i],&block);
+                if(block)b&=~(CAB_P1_UP|CAB_P1_DOWN);
+                if(!(b&(CAB_P1_UP|CAB_P1_DOWN)))b|=shift>0?CAB_P1_UP:shift<0?CAB_P1_DOWN:0;
+                held |= b | (driver_id()?as_p2(b):0);
+            }
         }
         if (coin && !coin_was[i]) g_cab.coins[0]++;
         coin_was[i] = coin;
@@ -901,9 +965,10 @@ void host_cabinet_input(CabinetInput *out)
     g_cab.buttons = g_auto | (g_scripted ? 0 : g_held | g_pad_held | raw_held | remote_held);
     *out = g_cab;
     if (!g_scripted) out->buttons |= g_cab_latch;
+    if(stereo_vr_view(!!(out->buttons&CAB_P1_TRIGGER)))out->buttons|=CAB_P1_TRIGGER;else out->buttons&=~CAB_P1_TRIGGER;
     if(current.refresh){
         static int held;int view=!!(out->buttons&CAB_P1_TRIGGER);
-        if(view&&!held){flowReset();coast.taa=0;}held=view;
+        if(view&&!held){flowReset();coast.taa=0;dlaa.valid=0;}held=view;
     }
     if(!game_profile()->joystick)out->buttons=gameplay_offscreen_buttons(out->buttons,gameplay_offscreen_reload(),g_mouse_x,g_mouse_y,g_gun2_on,g_gun2_px,g_gun2_py,g_win.w,g_win.h);
     if (g_cab_button_filter) out->buttons = g_cab_button_filter(out->buttons);
@@ -1080,8 +1145,14 @@ static void or2_keyboard(SDL_Keysym key,int down){
    }
    return;
  }
- const HostAction act[]={ACT_COIN1,ACT_START1,ACT_UP,ACT_DOWN,ACT_BUTTON1};
- for(int i=4;i<9;i++)if(current.keys[i]==sc){cabinet_action(act[i-4],down);return;}
+ const HostAction act[]={ACT_COIN1,ACT_START1,ACT_UP,ACT_DOWN,ACT_BUTTON1,ACT_TEST,ACT_SERVICE};
+ for(int i=4;i<OR_KEYS;i++)if(current.keys[i]==sc){
+   if(i>=OR_TEST)fprintf(stderr,"[operator] %s %s frame %u\n",i==OR_TEST?"test":"service",down?"down":"up",g_frame);
+   /* The arcade Test bit asks SegaBoot to relaunch the cabinet into a
+      different executable. On PC, open the local operator page instead. */
+   if(i==OR_TEST){if(down){operatorPanel=1;g_pause_requested=1;}return;}
+   cabinet_action(act[i-4],down);return;
+ }
 }
 static void pump(void)
 {
@@ -1109,7 +1180,12 @@ static void pump(void)
                 if(getenv("OR2_PROBE"))fprintf(stderr,"[pause] controller Start at frame %u\n",g_frame);
                 g_pause_requested=1;return;
             }
-            if(e.cbutton.button==current.pad[4]){g_pause_requested=1;return;}
+            {
+                SDL_GameController *source=SDL_GameControllerFromInstanceID(e.cbutton.which);
+                if(e.cbutton.button==(wtPad(source)?defaults.pad[4]:current.pad[4])){
+                    g_pause_requested=1;return;
+                }
+            }
             break;
         case SDL_AUDIODEVICEREMOVED:
             if(!e.adevice.iscapture)or2_sink_poll((int)e.adevice.which);
@@ -1336,6 +1412,15 @@ int host_window_open(const char *title)
         return 0;
     }
 
+    fprintf(stderr,"[wheel] SDX RC5 Fix 3 / 0.8.0-rc5-fix3 / Wheel Test 09 / comparison / requested source %d tuning %d\n",current.wheel,current.ffbTune);
+    wtFromLauncher();
+    if(wtActive&&!wtMethodSaved){
+      for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)&&wtCanForce(ix)){
+        current.output.method=wtNewMethod(wtModel(ix));break;
+      }
+    }
+    if(wtActive&&(wt.lever[0]||wt.gate[0]))atexit(wtCloseLever);
+    if(wtActive&&*wt.pedals)atexit(wtClosePedals);
     if(split_id&&getenv("OR2_PROBE")&&getenv("OR2_VIRTUAL")){
       for(int i=0;i<2;i++){
         int n=getenv("OR2_RESCUE_TEST")?testPad(i):SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,15,0);
@@ -1416,7 +1501,7 @@ int host_window_open(const char *title)
         splitX=area.x+(split_vertical?(split_id-1)*dw:0);
         splitY=area.y+(split_vertical?0:(split_id-1)*dh);
         win_flags=(win_flags&~SDL_WINDOW_RESIZABLE)|SDL_WINDOW_BORDERLESS;
-        title=split_id==1?"OutRun 2 SP | Versus P1":"OutRun 2 SP | Versus P2";
+        title=split_id==1?"OutRun 2 SP SDX | Versus P1":"OutRun 2 SP SDX | Versus P2";
     }else if(!hidden){
         SDL_DisplayMode dm={0};
         if(SDL_GetDesktopDisplayMode(monitor,&dm)==0){
@@ -1500,6 +1585,13 @@ int host_window_open(const char *title)
 #endif
             settings()->fullscreen, settings()->aa, settings()->af, settings()->raw_mouse
             );
+    /* A user mapping is loaded AFTER SDL_Init. SDL2 may have already
+       emitted only JOYDEVICEADDED for an unmapped wheel. Claim the mapped
+       wheel now. pad_event ignores any later duplicates by instance ID. */
+    if(wtActive)for(int ix=0;ix<SDL_NumJoysticks();ix++)if(wtIndex(ix)){
+        SDL_Event added;SDL_zero(added);added.type=SDL_CONTROLLERDEVICEADDED;
+        added.cdevice.which=ix;pad_event(&added);
+    }
     // Register exit output before worker shutdown, so LIFO teardown drains
     // all renderer records before writing the capture. No per-frame file I/O.
 #if defined(LINDBERGH_VULKAN_OFFSCREEN)
@@ -1547,6 +1639,31 @@ static void splitGlInit(void)
 #endif
 
 #include "or2_gpu.h"
+/* Cache the request per current context. Only one surface waits for vblank.
+   When HDR presents via a child, its covered GL parent must retire at 0. */
+static int swapRequested=-1,swapObserved=-1,swapCheck;
+static SDL_GLContext swapContext;
+/* The headset keeps the time while one is in use: the window must not wait. */
+static int syncWanted(void){return current.vsync&&!stereo_vr_menu();}
+static void syncGL(int requested){
+    SDL_GLContext ctx=SDL_GL_GetCurrentContext();
+    if(swapContext==ctx&&swapRequested==requested)return;
+    swapContext=ctx;swapRequested=requested;swapObserved=-1;swapCheck=0;
+    if(SDL_GL_SetSwapInterval(requested)<0){
+        fprintf(stderr,"[vsync] GL seat %d interval %d unavailable: %s\n",split_id,requested,SDL_GetError());
+        return;
+    }
+    swapCheck=1;
+}
+static void swapGL(SDL_Window *window,int covered){
+    syncGL(covered?0:syncWanted());
+    SDL_GL_SwapWindow(window);
+    if(swapCheck){
+        swapObserved=SDL_GL_GetSwapInterval();swapCheck=0;
+        fprintf(stderr,"[vsync] GL seat %d requested %d reported %d covered %d\n",
+                split_id,swapRequested,swapObserved,covered);
+    }
+}
 
 int host_gl_context(void)
 {
@@ -1613,7 +1730,7 @@ int host_gl_context(void)
     glViewport(0, 0, g_win.w, g_win.h);
     glScissor(0, 0, g_win.w, g_win.h);
 #endif
-    SDL_GL_SetSwapInterval(env_int("LINDBERGH_VSYNC", 0));   /* the game paces itself; macOS stalls vsync swaps for hidden windows */
+    syncGL(syncWanted());
 #endif
     fprintf(stderr, "[window] GL context ready: %s / %s\n",
             (const char *)glGetString(GL_RENDERER), (const char *)glGetString(GL_VERSION));
@@ -2094,7 +2211,7 @@ static void draw_crosshair_overlay(int win_w, int win_h)
 #include "photo_camera.h"
 #include "photo_filters.h"
 
-enum { PAUSE_UNAVAILABLE = -1, RESUME, RESTART, SETTINGS, ACHIEVEMENTS, HIGH_SCORES, PHOTO_MODE, MAIN_MENU, RETURN_TO_START, RETRY_RACE };
+enum { PAUSE_UNAVAILABLE = -1, RESUME, RESTART, SETTINGS, ACHIEVEMENTS, HIGH_SCORES, PHOTO_MODE, MAIN_MENU, RETURN_TO_START, RETRY_RACE, SEAT_SETUP };
 enum { PANEL_W = 700, PANEL_H = 600, ROW_TOP = 144, ROW_STEP = 68, ROW_HEIGHT = 58 };
 
 typedef struct {
@@ -2163,12 +2280,19 @@ static void pause_text(HDC dc, HFONT font, int x, int y, const wchar_t *label, C
 #include "or2_flow.h"
 #include "or2_hdr.h"
 static void pausePresent(int w,int h){
+    stereo_window_ready(w,h);
     if(!split_id&&hdr.state==PRESENT_SPLIT_SDR){
         int limit=0;
         directSource=0;
         if(hdrPresent(w,h,&limit))return;
     }
-    SDL_GL_SwapWindow(g_win.win);
+    swapGL(g_win.win,0);
+}
+static const wchar_t *syncHint(void){
+    if(stereo_vr_menu())return L"Not used with a headset";
+    if(!hdr.state&&!swapCheck&&swapRequested==draft.vsync&&swapObserved!=draft.vsync)
+        return L"Driver did not confirm V-Sync";
+    return draft.vsync?L"Sync to display  /  Reduces tearing":L"Frame limit only  /  May tear";
 }
 #include "or2_bench.h"
 #include "or2_panel.h"
@@ -2445,7 +2569,37 @@ static void pause_quad(float x, float y, float w, float h, int flip)
     glTexCoord2f(0, 1-flip); glVertex2f(x, y+h);
     glEnd();
 }
+#include "or2_vrguide.h"
 
+/* The GDI panel is opaque and stored top-down. Copy it directly on AMD,
+   independently of the game's legacy texture combiners and ARB programs.
+   Keep the textured path for multisampled draw buffers and Photo Mode. */
+static int pausePanelBlit(GLuint texture,float x,float y,float width,float height,int screenHeight)
+{
+    const char *vendor=(const char *)glGetString(GL_VENDOR);
+    int force=getenv("OR2_PROBE")&&getenv("OR2_TEST_PANEL_BLIT");
+    if(!force&&(!vendor||(!strstr(vendor,"ATI")&&!strstr(vendor,"AMD"))))return 0;
+    GLint samples=0,previous=0;
+    glGetIntegerv(GL_SAMPLE_BUFFERS,&samples);
+    if(samples)return 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING,&previous);
+    GLuint fbo=0;glGenFramebuffers(1,&fbo);
+    if(!fbo)return 0;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,fbo);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texture,0);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    GLenum status=glCheckFramebufferStatus(GL_READ_FRAMEBUFFER);
+    int ok=status==GL_FRAMEBUFFER_COMPLETE;
+    if(ok){
+        glBlitFramebuffer(0,0,PANEL_W*3,PANEL_H*3,(int)lrintf(x),screenHeight-(int)lrintf(y),
+                          (int)lrintf(x+width),screenHeight-(int)lrintf(y+height),GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,(GLuint)previous);
+    glDeleteFramebuffers(1,&fbo);
+    static int reported;
+    if(!reported){reported=1;fprintf(stderr,"[pause] panel blit %s (status %x)\n",ok?"enabled":"fallback",status);}
+    return ok;
+}
 static void pause_draw(PauseMenu *menu)
 {
     if (menu->photo && menu->filter_dirty) {
@@ -2496,12 +2650,14 @@ static void pause_draw(PauseMenu *menu)
     if(menu->settings_page==3){
         trophy_gallery_draw(menu,w,h);sinden_border_draw(w,h);pausePresent(w,h);return;
     }
+    if(vrGuide){vrguide_draw(w,h);pausePresent(w,h);return;}
     float scale = fminf(w / 960.0f, h / 650.0f);
     glBindTexture(GL_TEXTURE_2D, menu->panel);
     glColor3f(1, 1, 1);
     float left = (w - (PANEL_W + (menu->settings_page == 1 ? 260 : 0))*scale)/2;
-    pause_quad(left + (menu->settings_page == 1 ? 260*scale : 0), (h - PANEL_H*scale)/2,
-               PANEL_W*scale, PANEL_H*scale, 0);
+    float panelX=left+(menu->settings_page==1?260*scale:0),panelY=(h-PANEL_H*scale)/2;
+    if(!pausePanelBlit(menu->panel,panelX,panelY,PANEL_W*scale,PANEL_H*scale,h))
+        pause_quad(panelX,panelY,PANEL_W*scale,PANEL_H*scale,0);
     if(menu->settings_page==1){
         float x=left,y=h*.5f-130*scale;
         glDisable(GL_TEXTURE_2D);
@@ -2545,6 +2701,7 @@ static void pause_set_hud(int delta)
 /* Hold the game thread at the frame boundary. Only SDL events and the frozen
  * picture are processed until a menu action returns. */
 #include "or2_viewfinder.h"
+#include "or2_seat_menu.h"
 static int hotd4_pause_loop(int w, int h)
 {
     if (w <= 0 || h <= 0) return PAUSE_UNAVAILABLE;
@@ -2567,6 +2724,7 @@ static int hotd4_pause_loop(int w, int h)
     glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST); glDisable(GL_CULL_FACE);
     glDisable(GL_ALPHA_TEST); glDisable(GL_LIGHTING); glDisable(GL_FOG);
+    glDisable(GL_COLOR_LOGIC_OP);
     glDisable(GL_BLEND); glDisable(GL_FRAMEBUFFER_SRGB);
     glDisable(GL_VERTEX_PROGRAM_ARB); glDisable(GL_FRAGMENT_PROGRAM_ARB);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -2591,6 +2749,7 @@ static int hotd4_pause_loop(int w, int h)
     glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, menu.frame, 0);
     int ready = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
     if (ready) {
+        stereo_show_one(w, h);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glReadBuffer(GL_BACK);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -2598,10 +2757,11 @@ static int hotd4_pause_loop(int w, int h)
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glDrawBuffer(GL_BACK);
     pause_texture_setup(menu.panel);
-    stop_motors();testResult=0;
+    stop_motors();wtLeverArmed=0;wtGate=(WTGate){0};testResult=0;
     int entryTAA=0;
     canRetry=inRace()&&(!pair||pair->racing[2-split_id]);canReturn=getenv("OR2_LAUNCHED")!=NULL;returnChoice=0;
-    if(!split_id){load_book();save_book();}draft=current;page=lostPads()?RESCUE:HOME;row=orListen=saveError=0;
+    if(!split_id){load_book();save_book();}draft=current;page=lostPads()?RESCUE:operatorPanel&&!pair?ARCADE:HOME;row=orListen=saveError=0;
+    operatorPanel=0;
     ready = ready && pause_panel(&menu);
 
     int action = PAUSE_UNAVAILABLE;
@@ -2619,16 +2779,23 @@ static int hotd4_pause_loop(int w, int h)
         pause_draw(&menu);
         const char *test=getenv("OR2_PROBE")?getenv("OR2_UI_SCRIPT"):NULL;
         static int visit; if(visit++||page==RESCUE)test=NULL;
+        ORSettings beforeWheelLab=current;
+        Uint32 wheelDraw=0;
         int stick=0,horiz=0;LONG shownLost=lostPads();
         for(;;){
             SDL_Event e;
             qaDevices();
             if(pair)split_wait_peer();
+            if(page==WHEEL_COMPARE&&lostPads())wtCompareEnd();
             if(lostPads()&&lostPads()!=shownLost&&page!=QUIT_GAME){
                 page=RESCUE;row=orListen=saveError=0;stop_motors();
                 pause_panel(&menu);pause_draw(&menu);
             }
             shownLost=lostPads();
+            if(((page==INPUT_TEST||page==INPUT_CAL)&&SDL_GetTicks()-wheelDraw>=50)||
+               ((page==WHEEL_LAB||page==WHEEL_COMPARE)&&wtActive&&SDL_GetTicks()-wheelDraw>=100)){
+                wheelDraw=SDL_GetTicks();pause_panel(&menu);pause_draw(&menu);
+            }
             if(test && *test){
                 char k=*test++;
                 if(k=='~'){SDL_Delay(1000);continue;}
@@ -2647,10 +2814,17 @@ static int hotd4_pause_loop(int w, int h)
                   default:e.key.keysym.sym=k;e.key.keysym.scancode=SDL_GetScancodeFromKey(k);
                 }
                 fprintf(stderr,"[ui] %c page=%d row=%d listen=%d sc=%d\n",k,page,row,orListen,e.key.keysym.scancode);
-            }else if(!SDL_WaitEventTimeout(&e,80)){if(pair)split_wait_peer();continue;}
+            }else if(!SDL_WaitEventTimeout(&e,(page==INPUT_TEST||page==INPUT_CAL)?35:80)){if(pair)split_wait_peer();continue;}
+            if(vrGuide&&(e.type==SDL_KEYDOWN||e.type==SDL_CONTROLLERBUTTONDOWN||e.type==SDL_MOUSEBUTTONDOWN)){vrGuide=0;pause_panel(&menu);pause_draw(&menu);continue;}
             int select=0,back=0,move=0,delta=0,redraw=0;
             if(e.type==SDL_QUIT || (e.type==SDL_WINDOWEVENT && e.window.event==SDL_WINDOWEVENT_CLOSE)){action=MAIN_MENU;break;}
-            if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED){pad_event(&e);testResult=0;redraw=1;}
+            if(wtActive&&e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_F8){
+                SDL_AtomicSet(&wheelCut,1);wheelStop();redraw=1;
+            }
+            if(e.type==SDL_CONTROLLERDEVICEADDED||e.type==SDL_CONTROLLERDEVICEREMOVED){
+                if(page==WHEEL_COMPARE){wtCompareEnd();page=WHEEL_LAB;row=10;}
+                pad_event(&e);testResult=0;redraw=1;
+            }
             if(e.type==SDL_AUDIODEVICEREMOVED&&!e.adevice.iscapture)or2_sink_poll((int)e.adevice.which);
             if(lostPads()&&page!=RESCUE&&page!=QUIT_GAME){
                 page=RESCUE;row=orListen=saveError=0;stop_motors();redraw=1;
@@ -2685,7 +2859,7 @@ static int hotd4_pause_loop(int w, int h)
                 if(input>=0){
                     ORSettings tmp=draft;
                     int *arr=page==PAD?tmp.pad:tmp.keys,ix=page==PAD?row-2:row;
-                    for(int i=0;i<(page==PAD?PAD_COUNT:9);i++)if(arr[i]==input)arr[i]=arr[ix];
+                    for(int i=0;i<(page==PAD?PAD_COUNT:OR_KEYS);i++)if(arr[i]==input)arr[i]=arr[ix];
                     arr[ix]=input;
                     if(valid_settings(&tmp)){draft=tmp;orListen=saveError=0;}
                     else saveError=2;
@@ -2697,12 +2871,23 @@ static int hotd4_pause_loop(int w, int h)
                 SDL_Keycode k=e.key.keysym.sym;
                 back=k==SDLK_ESCAPE;select=k==SDLK_RETURN||k==SDLK_KP_ENTER||k==SDLK_SPACE;
                 move=(k==SDLK_DOWN)-(k==SDLK_UP);delta=(k==SDLK_RIGHT)-(k==SDLK_LEFT);
+                if((page==ARCADE||page==INPUT_CAL)&&!split_id&&!move&&!delta&&!back&&!select){
+                    SDL_Scancode sc=e.key.keysym.scancode?e.key.keysym.scancode:SDL_GetScancodeFromKey(k);
+                    if(sc==current.keys[OR_SERVICE])move=1;
+                    if(sc==current.keys[OR_TEST])select=1;
+                }
             }else if(e.type==SDL_CONTROLLERBUTTONDOWN){
                 int k=e.cbutton.button;back=k==SDL_CONTROLLER_BUTTON_B;
                 if(page==HOME&&k==SDL_CONTROLLER_BUTTON_START&&inRace())break;
                 select=k==SDL_CONTROLLER_BUTTON_A;move=(k==SDL_CONTROLLER_BUTTON_DPAD_DOWN)-(k==SDL_CONTROLLER_BUTTON_DPAD_UP);
                 delta=(k==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)-(k==SDL_CONTROLLER_BUTTON_DPAD_LEFT);
             }else if(e.type==SDL_CONTROLLERAXISMOTION && (e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY||e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTX)){
+                if(page==INPUT_CAL||page==INPUT_TEST)continue;
+                /* A spring test moves the steering axis. It must not change a menu option. */
+                if(wtActive&&(page==ARCADE||page==FEEDBACK||page==WHEEL_LAB||page==WHEEL_COMPARE)){
+                    SDL_GameController *source=SDL_GameControllerFromInstanceID(e.caxis.which);
+                    if(wtPad(source))continue;
+                }
                 int vertical=e.caxis.axis==SDL_CONTROLLER_AXIS_LEFTY;
                 int *held=vertical?&stick:&horiz;
                 if(abs(e.caxis.value)<9000)*held=0;
@@ -2712,15 +2897,38 @@ static int hotd4_pause_loop(int w, int h)
                 int hit=or_hit(click?e.button.x:e.motion.x,click?e.button.y:e.motion.y,&dir);
                 if(hit>=0){redraw=row!=hit;row=hit;if(click){select=1;delta=dir;}}
             }else if(e.type==SDL_WINDOWEVENT)redraw=1;
+            /* Let all mapped driving keys and buttons light up without
+               treating a gas trigger, Start or a gear switch as navigation. */
+            if(page==INPUT_TEST){
+                select=e.type==SDL_MOUSEBUTTONDOWN&&select;
+                move=delta=0;
+            }
             if(move||back||select||delta){testResult=0;saveError=0;redraw=1;}
             if(move)row=(row+move+or_count())%or_count();
-            if(page==TIME_TRIAL){
+            if(page==INPUT_TEST||page==INPUT_CAL){
+                labControl(back,select,delta);
+            }else if(page==ARCADE&&select&&(row==7||row==8)){
+                stop_motors();labEnter(row==8);
+            }else if(page==TIME_TRIAL){
                 taControl(move,back,select,delta);
             }else if(!split_id&&page==HOME&&select&&row==or_count()-3-canReturn){
                 quitRow=row;page=TIME_TRIAL;draft=current;row=taStage=taDelete=0;taScan();
             }else if(page==HOME&&select&&row==or_count()-2-canReturn){
                 quitRow=row;page=LENS;draft=current;row=0;
             }else if(page==LENS){
+                const int vrRows=lensExtras(),row0=row,kind=lensExtra(row),d=delta?delta:1;
+                if(!back&&row<vrRows){
+                    if(kind==X_SEAT&&select){if(stereo_seat_ready()){action=SEAT_SETUP;break;}saveError=4;}
+                    else if(kind==X_VIEW&&(select||delta)){stereo_seat_view(d);stereo_seat_keep();}
+                    else if(kind==X_HANDS&&(select||delta))stereo_hands_set(!stereo_hands());
+                    else if(kind==X_WHEEL&&(select||delta))stereo_wheel_set(!stereo_wheel());
+                    else if(kind==X_SHAKE&&(select||delta))stereo_rumble_set(!stereo_rumble());
+                    else if(kind==X_GUIDE&&select)vrGuide=1;
+                    else if(kind==X_LOCK&&(select||delta)){int a=stereo_wheel_lock()+10*d;stereo_wheel_lock_set(a>270?30:a<30?270:a);}
+                    else if(kind==X_DEPTH&&(select||delta)){int p=(stereo_strength()+5)/10*10+10*d;stereo_strength_set(p>200?0:p<0?200:p);}
+                    select=delta=0;
+                }
+                row-=vrRows;
                 if(back){draft=current;page=HOME;row=quitRow;}
                 else if(row==0&&select){
                     if(!inRace()||!lensHot)saveError=4;
@@ -2733,17 +2941,19 @@ static int hotd4_pause_loop(int w, int h)
                     if(commit_settings()){page=HOME;row=quitRow;}
                     else saveError=1;
                 }
+                if(page==LENS)row=row0;
             }else if(page==HOME&&select&&canRetry&&row==1){
                 quitRow=row;returnChoice=2;page=QUIT_GAME;row=0;
             }else if(page==HOME&&select&&row==canRetry+(split_id?1:10)){
                 quitRow=row;page=COAST;row=0;draft=current;
             }else if(split_id&&page==HOME&&select&&row==canRetry+2){
                 quitRow=row;page=PERFORMANCE;row=0;draft=current;benchWindow=0;
-            }else if(page==PERFORMANCE&&(back||row!=3||!select)){
+            }else if(page==PERFORMANCE&&(back||row!=or_count()-1||!select)){
                 if(back){draft=current;page=HOME;row=quitRow;}
                 else if(row==0&&(select||delta))draft.refresh^=1;
-                else if(row==1&&(select||delta))benchWindow=(benchWindow+3+(delta?delta:1))%3;
-                else if(row==2&&select){InterlockedIncrement(&pair->resetStats);benchWindow=0;page=HOME;row=0;draft=current;}
+                else if(row==1&&(select||delta))draft.vsync^=1;
+                else if(row==2&&(select||delta))benchWindow=(benchWindow+3+(delta?delta:1))%3;
+                else if(row==3&&select){InterlockedIncrement(&pair->resetStats);benchWindow=0;page=HOME;row=0;draft=current;}
             }else if(split_id&&page==HOME&&select&&row-canRetry>=3&&row-canRetry<=5){
                 quitRow=row;
                 page=row-canRetry==3?FEEDBACK:row-canRetry==4?MIXER:RADIO;
@@ -2752,6 +2962,22 @@ static int hotd4_pause_loop(int w, int h)
             }else if(split_id&&page==HOME){
                 if(back||(select&&row==0))break;
                 if(select){quitRow=row;returnChoice=row==7+canRetry&&canReturn;page=QUIT_GAME;row=0;}
+            }else if(page==FEEDBACK&&row==13&&select){
+                stop_motors();beforeWheelLab=draft;page=WHEEL_LAB;row=0;
+            }else if(page==WHEEL_COMPARE){
+                if(back||(select&&(row==3||row==4))){
+                    if(!back&&row==3)draft.output.method=comparison.method;
+                    wtCompareEnd();page=WHEEL_LAB;row=!back&&row==3?12:10;
+                }else if((!row&&select)||delta){
+                    wheelStop();
+                    comparison.method=(comparison.method+3+(delta?delta:1))%3;
+                }else if(select&&(row==1||row==2)){
+                    wtCompareRun(pad_slot(driver_id()),row==1);
+                }
+            }else if(page==WHEEL_LAB&&row==10&&select){
+                wtCompareBegin();page=WHEEL_COMPARE;row=0;
+            }else if(page==WHEEL_LAB&&back){
+                draft=beforeWheelLab;page=FEEDBACK;row=13;
             }else if(page==COAST&&row==13&&select){
                 entryTAA=draft.advanced[2];page=ADVANCED;row=0;
             }else if(page==ADVANCED&&row==4&&select){
@@ -2782,35 +3008,58 @@ static int hotd4_pause_loop(int w, int h)
             }else if(select && row==or_count()-1){
                 stop_motors();if(!commit_settings())saveError=1;
                 else{
+                  if(page==FEEDBACK||page==WHEEL_LAB){
+                   wtApplyMethod(1);
+                   fprintf(stderr,"[wheel] centring strength %d%% / requested output %d / ready %d\n",
+                       wtReturnPercent(current.output),current.output.method,wheelReady(pad_slot(driver_id())));
+                   fprintf(stderr,"[wheel] applied method %d minimum %d rotation %d centring %d boost %d%%\n",
+                       current.output.method,current.output.minimum,current.output.rotation,current.output.centre,100+25*current.output.boost);
+                  }
                   if(current.refresh){checkOutput();flowInit();}
                   glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,31,or2_bloom,0,0,0);
-                  page=((page==VIDEO||page==ARCADE)&&pending())?RELOAD:HOME;row=0;
+                  page=((page==VIDEO||page==ARCADE)&&pending())||((page==FEEDBACK||page==WHEEL_LAB)&&!split_id&&wheelPending())?RELOAD:HOME;row=0;
                 }
             }else if(select && row==or_count()-2){
                 if(page==DETAIL)memset(draft.detail,0,sizeof draft.detail);
                 if(page==ADVANCED)memset(draft.advanced,0,sizeof draft.advanced);
                 if(page==COAST)coastPreset(&draft,draft.style);
-                if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;}
-                if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;}
-                if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.sensitivity=100;draft.ramp=defaults.ramp;}
-                if(page==FEEDBACK){draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);if(!pair)draft.shared=0;}
+                if(page==VIDEO){draft.resolution=defaults.resolution;draft.bloom=draft.sun=10;selectAA(raceAA(&defaults));draft.af=4;draft.reflect=2;draft.display=defaults.display;draft.refresh=0;draft.vsync=defaults.vsync;}
+                if(page==ARCADE){draft.freeplay=defaults.freeplay;draft.level=defaults.level;draft.bonus=0;draft.region=defaults.region;draft.autoskip=defaults.autoskip;draft.courses=draft.attractAudio=0;}
+                if(page==MIXER){draft.music=draft.motor=draft.voices=draft.effects=draft.skid=draft.sensitivity=100;draft.ramp=defaults.ramp;}
+                if(page==WHEEL_LAB){
+                 draft.output=defaults.output;draft.force=defaults.force;draft.vibration=defaults.vibration;
+                 draft.haptic[2]=defaults.haptic[2];draft.haptic[3]=defaults.haptic[3];
+                }
+                if(page==FEEDBACK){draft.output=defaults.output;draft.force=defaults.force;draft.vibration=defaults.vibration;memcpy(draft.haptic,defaults.haptic,sizeof draft.haptic);draft.wheel=defaults.wheel;draft.ffbTune=defaults.ffbTune;if(!pair)draft.shared=0;}
                 if(page==TUBE){draft.crt=0;draft.intensity=10;}
                 if(page==KEYS)memcpy(draft.keys,defaults.keys,sizeof draft.keys);
                 if(page==PAD){draft.dead=14;draft.stick=0;memcpy(draft.pad,defaults.pad,sizeof draft.pad);}
             }else if(select||delta){
                 int d=delta?delta:1;
-                if(page==DETAIL){if(row<5)draft.detail[row]=(draft.detail[row]+3+d)%3;}
+                if(page==WHEEL_LAB){
+                 WTControl *o=&draft.output;
+                 if(row==0)o->method=(o->method+3+d)%3;
+                 if(o->method&&row==1)o->minimum=(o->minimum+8+d)%8;
+                 if(o->method&&row==2)o->rotation=(o->rotation+9+d)%9;
+                 if(o->method&&row==3)o->centre=(o->centre+4+d)%4;
+                 if(row==4)draft.force=(draft.force+11+d)%11;
+                 if(row==5)draft.vibration=(draft.vibration+11+d)%11;
+                 if(row==9)o->returnGain=(SDL_clamp((o->returnGain+2)%7+d,0,6)+5)%7;
+                 if(row==8)o->boost=SDL_clamp(o->boost+d,0,4);
+                 if(row==6||row==7)draft.haptic[9-row]=(draft.haptic[9-row]+11+d)%11;
+                }else if(page==DETAIL){if(row<6)draft.detail[row]=(draft.detail[row]+3+d)%3;}
                 else if(page==ADVANCED&&row<4){draft.advanced[row]=(draft.advanced[row]+4+d)%4;}
                 else if(page==COAST){
                     if(!row)coastPreset(&draft,(draft.style+4+d)%4);
-                    else if(row==6)selectAA((raceAA(&draft)+6+d)%6);
+                    else if(row==6)selectAA((raceAA(&draft)+8+d)%8);
                     else if(row>=1&&row<=12)draft.fx[row-1]=(draft.fx[row-1]+4+d)%4;
                 }else if(page==VIDEO){
                     if(row==0)draft.resolution=(draft.resolution+RES_COUNT+d)%RES_COUNT;
                     if(row==1)draft.bloom=(draft.bloom+16+d)%16;
                     if(row==2)draft.sun=(draft.sun+16+d)%16;
-                    if(row==3)selectAA((raceAA(&draft)+6+d)%6);
+                    if(row==3)selectAA((raceAA(&draft)+8+d)%8);
                     if(row==7)draft.refresh^=1;
+                    if(row==8)draft.vsync^=1;
                     if(row==6)draft.display=(draft.display+3+d)%3;
                     if(row==5)draft.reflect=(draft.reflect+3+d)%3;
                     if(row==4)draft.af=(draft.af+5+d)%5;
@@ -2820,24 +3069,33 @@ static int hotd4_pause_loop(int w, int h)
                     if(row==2)draft.bonus=(draft.bonus+65+d*5)%50-15;
                     if(row==3)draft.region=(draft.region+3+d)%3;
                     if(row==4)draft.autoskip^=1;
+                    if(row==5)draft.courses^=1;
+                    if(row==6)draft.attractAudio=(draft.attractAudio+3+d)%3;
                 }else if(page==MIXER){
-                    int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.sensitivity,&draft.ramp};
-                    if(row<6){
-                      int lo=row==4?50:0,hi=row==4?150:row==5?20:100;
-                      int val=*values[row]+d*(row==5?1:5);
+                    int *values[]={&draft.music,&draft.motor,&draft.voices,&draft.effects,&draft.skid,&draft.sensitivity,&draft.ramp};
+                    if(row<7){
+                      int lo=row==5?50:0,hi=row==5?150:row==6?20:100;
+                      int val=*values[row]+d*(row==6?1:5);
                       *values[row]=val<lo?lo:val>hi?hi:val;
                     }
                 }else if(page==FEEDBACK){
                     if(!row&&!pair)draft.shared^=1;
-                    if(row==1)draft.force=(draft.force+11+d)%11;
-                    if(row==2)draft.vibration=(draft.vibration+11+d)%11;
-                    if(row>=3&&row<=7)draft.haptic[row-3]=(draft.haptic[row-3]+11+d)%11;
-                    if((row==8||row==9)&&select){
+                    if(row==1)draft.wheel=(draft.wheel+3+d)%3;
+                    if(row==2)draft.force=(draft.force+11+d)%11;
+                    if(row==3)draft.vibration=(draft.vibration+11+d)%11;
+                    if(row>=4&&row<=8)draft.haptic[row-4]=(draft.haptic[row-4]+11+d)%11;
+                    if(row==11)draft.ffbTune=(draft.ffbTune+5+d)%5;
+                    if((row==9||row==10||row==12)&&select){
                      stop_motors();
                      int slot=pad_slot(driver_id());
                      if(e.type==SDL_CONTROLLERBUTTONDOWN)for(int i=0;i<2;i++)
                        if(g_pad[i]&&SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_pad[i]))==e.cbutton.which)slot=i;
-                     if(row==9)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     if(row==10)testResult=!draft.haptic[4]?5:impulse(slot,.065f*draft.haptic[4],.065f*draft.haptic[4],320)?3:4;
+                     else if(row==12||wheelReady(slot)||wtPad(g_pad[slot])){
+                       int pulseState=wtPack(draft.output)==wtPack(current.output)?
+                           wheelTest(slot,row==12,row==12?draft.force:draft.vibration):0;
+                       testResult=pulseState==3?6:pulseState==2?7:pulseState?1:2;
+                     }
                      else testResult=pulse(slot,.065f*draft.force,.065f*draft.vibration,320)?1:2;
                      fprintf(stderr,"[rumble] pad %d test %d\n",slot+1,testResult);
                     }
@@ -2853,7 +3111,7 @@ static int hotd4_pause_loop(int w, int h)
         }
 
 
-        stop_motors();photo_stop_drag(&menu);
+        wtCompareEnd();stop_motors();photo_stop_drag(&menu);
         raw_suspended=0;raw_release();
         host_guest_clock_pause(0);
         fprintf(stderr, "[pause] closed at frame %u (action %d)\n", g_frame, action);
@@ -2927,12 +3185,14 @@ static void frame_gl(void *arg)
     if(pair)InterlockedExchange(&pair->racing[split_id-1],inRace());
     split_log();taEnd(rd32(GVA(0x8303cf4)));driver_tick();finish_pair();if(!split_id)record_frame();
     if(pair&&pair->rate)current.refresh=pair->rate==120;
-    if(pair&&pair->details){LONG d=pair->details;for(int j=0;j<5;j++)current.detail[j]=(d>>(2*j))&3;}
+    if(pair){LONG choice=pair->syncChoice;if(choice)current.vsync=choice==2;}
+    if(pair&&pair->details){LONG d=pair->details;for(int j=0;j<6;j++)current.detail[j]=(d>>(2*j))&3;}
     sceneUpdate();radioTick();or2_sink_poll(0);
     if(getenv("OR2_PROBE")&&g_frame%300==0)fprintf(stderr,"[arcade-test] frame %u mode %u region %u credit %u timer %u score %u speed %u\n",g_frame,rd32(GVA(0x8303cf4)),rd32(GVA(0x826a9fc)),rd8(GVA(0x89498df)),rd32(GVA(0x830b748)),scorePeak,book.peak);
     if(course_loading())coastPrepare();
-    if(lostPads()||g_pause_requested)stop_motors();else drive_effects();
-    flowInterpose();
+    if(lostPads()||g_pause_requested)stop_motors();else{drive_effects();wheel_effects();}
+    if(!split_id)vrpad_feel();
+    flowInterpose();flowReport();
     if(bootDisplay==1||or2_target||activeRes>=6||current.aa||(current.crt&&current.intensity)||or2_w!=or2_display_w||or2_h!=or2_display_h)drawOutput(0);
     if(getenv("OR2_PROBE")&&g_frame%90==0&&rd32(GVA(0x8303cf4))==13)
         fprintf(stderr,"[load] f%u seq%ld state%u file%u timer%u\n",g_frame,serial,rd32(GVA(0x8303fe8)),rd32(GVA(0x8303ff0)),rd32(GVA(0x8303cfc)));
@@ -2940,7 +3200,7 @@ static void frame_gl(void *arg)
     glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,30,current.fx[2]/3.f,current.fx[3]*.5f,(g_frame%1500)/1500.f,-(g_frame%2400)/2400.f);
     if(current.fx[9])coastSurface();
     else glProgramEnvParameter4fARB(GL_FRAGMENT_PROGRAM_ARB,29,0,0,0,coveragePhase());
-    draw_track_card();
+    draw_track_card();stereo_publish();
     if(!g_guest_viewport_coords)maybe_screenshot(g_frame);
     maybe_peek();
     g_frame++;
@@ -2992,8 +3252,14 @@ static void frame_gl(void *arg)
             host_audio_pause_devices(1);
             if(hdr.child&&(split_id||hdr.state!=PRESENT_SPLIT_SDR))ShowWindow(hdr.child,SW_HIDE);
             flowReset();flowDouble=0;seatPrevious=0;
-            coast.taa=0;
+            coast.taa=0;dlaa.valid=0;
             int action = hotd4_pause_loop(win_w, win_h);
+            if(action==SEAT_SETUP){
+                if(fb)glBindFramebuffer(GL_FRAMEBUFFER,(GLuint)fb);
+                action=seatMode(win_w,win_h);
+                glBindFramebuffer(GL_FRAMEBUFFER,0);
+            }
+            stereo_vr_view_spent();
             if(hdr.state<0)hdrFree();
             if(action==RETRY_RACE){
                 if(pair)for(int k=0;k<2;k++)InterlockedExchange(&pair->retry[k],serial+2);
@@ -3018,6 +3284,7 @@ static void frame_gl(void *arg)
                 /* The modal loop presented its own frames. The guest supplies
                  * a fresh back buffer on its next swap. */
                 if (fb) glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fb);
+                stereo_frame_begin();
                 return;
             }
         }
@@ -3042,7 +3309,7 @@ static void frame_gl(void *arg)
         if(!hdrPresent(win_w,win_h,&limit)){
             if(directSource)or2_fxaa(directSource,0);
             if(limit){glFlush();pace();}
-            SDL_GL_SwapWindow(g_win.win);
+            swapGL(g_win.win,0);
         }
         coast.aa=0;
         allowOverlap=0;

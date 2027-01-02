@@ -28,6 +28,25 @@ static void setLens(Lens v){
 }
 static float lensDelta(float a,float b){return remainderf(a-b,6.283185307f);}
 static void taCamera(void);
+/* A headset sees far more than the race camera, so the game has to draw and
+   keep far more. Its angle is that of a 4:3 picture's width, not the drawn
+   one's; the ratio to the drawn height is measured before it is changed. */
+static float headsetLens(float fov){
+ static float ratio;static int told;
+ const float tall=1.75f;
+ if(!stereo_vr_world())return 0;
+ if(ratio<=0){
+   float x,y;stereo_or2_lens(&x,&y);
+   if(x<=0||y<=0||fov<.3f||fov>2.6f)return 0;
+   float k=tanf(fov*.5f)*y;
+   int good=k>.8f&&k<2.f;
+   if(good||!told)fprintf(stderr,"[vr] camera angle %.3f, drawn lens %.3f x %.3f, ratio %.3f%s\n",fov,x,y,k,good?"":": not widened yet");
+   told=1;
+   if(!good)return 0;
+   ratio=k;
+ }
+ return fminf(2.35f,2*atanf(tall*ratio));
+}
 void or2_lens(CPU *c,int before){
  if(!before){
    if(wasAdjusted)memcpy(G2H(lensPtr),stockCamera,sizeof stockCamera);
@@ -59,10 +78,13 @@ void or2_lens(CPU *c,int before){
    }
  }
  prevLens=baseLens;
- if(!(v[0]|v[1]|v[2])){taCamera();return;}
+ const float wide=headsetLens(baseLens.fov);
+ if(!(v[0]|v[1]|v[2])&&wide<=0){taCamera();dlCamera(lensPtr,cut);stereo_or2_camera((const float*)G2H(lensPtr+0x90));return;}
  liveLens.fov*=1+.0175f*v[0]*pace*pace;
  liveLens.angle[2]+=lean*spd*.10f*v[1];
  for(int i=0;i<3;i++)liveLens.angle[i]+=lag[i]*.10f*v[2];
+ if(wide>0)liveLens.fov=wide;
  memcpy(stockCamera,G2H(lensPtr),sizeof stockCamera);wasAdjusted=1;
- setLens(liveLens);taCamera();
+ setLens(liveLens);taCamera();dlCamera(lensPtr,cut);
+ stereo_or2_camera((const float*)G2H(lensPtr+0x90));
 }

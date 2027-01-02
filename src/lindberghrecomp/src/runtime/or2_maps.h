@@ -261,7 +261,8 @@ void or2_flush_depth(void){
  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,fb);glUseProgram(program);glPopAttrib();
 }
 void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
- int maps=current.advanced[1],taa=current.advanced[2];
+ int maps=current.advanced[1],taa=current.advanced[2],nativeAA=dlActive();
+ if(stereo_enabled())maps=taa=nativeAA=0;
  extern GLuint or2_sand_texture;
  int sand=0;
  if(or2_sand_texture&&current.fx[9]&&glGetIntegeri_v&&inRace()){
@@ -271,7 +272,7 @@ void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
    sand=1;
   }
  }
- if(!(maps||taa)||!inRace()||!glIsEnabled(GL_VERTEX_PROGRAM_NV))goto stock;
+ if(!(maps||taa||nativeAA)||!inRace()||!glIsEnabled(GL_VERTEX_PROGRAM_NV))goto stock;
  GLint vp[4],fb;glGetIntegerv(GL_VIEWPORT,vp);
  if(vp[2]!=or2_w||vp[3]!=or2_h||vp[0]||vp[1])goto stock;
  glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&fb);
@@ -306,9 +307,10 @@ void or2_indexed(GLenum mode,GLsizei count,GLenum type,const void *indices){
    }
   }
  }
- if(taa&&glViewportIndexedf){
+ if(nativeAA)dlObjectDraw(mode,count,type,indices);
+ if((taa||nativeAA)&&glViewportIndexedf){
   static const float jit[4][2]={{-.375f,.125f},{.125f,.375f},{.375f,-.125f},{-.125f,-.375f}};
-  const float *j=jit[g_frame&3];
+  const float *j=nativeAA?dlShift():jit[g_frame&3];
   glViewportIndexedf(0,j[0],j[1],or2_w,or2_h);
   glDrawElements(mode,count,type,indices);
   glViewport(0,0,or2_w,or2_h);goto finish;

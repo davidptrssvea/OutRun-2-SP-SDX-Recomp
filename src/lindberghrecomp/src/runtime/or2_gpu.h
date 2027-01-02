@@ -207,6 +207,7 @@ static int videoInit(void){
         glGenOcclusionQueriesNV=glGenQueries;glBeginOcclusionQueryNV=compatBegin;
         glEndOcclusionQueryNV=compatEnd;glGetOcclusionQueryuivNV=glGetQueryObjectuiv;
     }
+    stereo_hook_programs();
     fprintf(stderr,"[graphics] vertex=%s fragment=%s queries=%s\n",portVP?"ARB":"NV",portFP?"ARB":"NV2",query?"core":"NV");
     return 1;
 }

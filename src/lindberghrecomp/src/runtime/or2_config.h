@@ -1,8 +1,44 @@
 /* OutRun settings. UI works on draft, commit on Apply. */
+enum { OR_TEST=9, OR_SERVICE, OR_KEYS };
 enum { PAD_PREV=8, PAD_NEXT, PAD_COUNT };
+/* Output is independent of the physics / arcade source. The all-zero
+   encoding keeps old profiles on the Wheel Test 07 signal path. */
+enum {WT_CLASSIC,WT_ENHANCED,WT_DIRECT};
+typedef struct {int method,minimum,rotation,centre,boost,returnGain;} WTControl;
+/* Keep legacy zero as 100%. The order in the menu is 50 to 200. */
+static int wtReturnPercent(WTControl p){
+ return 50+25*((p.returnGain+2)%7);
+}
+static int wtNewMethod(int model){
+ switch(model){
+ case 25:case 27:case 29:case 920:case 923:case WT_DFGT:case WT_RS50:
+ case 150:case 248:case 300:case WT_TMX:return WT_ENHANCED;
+ default:return WT_CLASSIC;
+ }
+}
+static int wtOptionsOK(WTControl p){
+ return (unsigned)p.method<=2&&(unsigned)p.minimum<=7&&(unsigned)p.rotation<=8&&(unsigned)p.centre<=3&&(unsigned)p.boost<=4&&(unsigned)p.returnGain<=6;
+}
+static int wtPack(WTControl p){
+ return p.method|(p.minimum<<4)|(p.rotation<<8)|(p.centre<<12)|(p.boost<<16)|(p.returnGain<<20);
+}
+static WTControl wtUnpack(int value){
+ WTControl p={value&15,(value>>4)&15,(value>>8)&15,(value>>12)&15,(value>>16)&15,(value>>20)&15};
+ return (unsigned)value<=0x64ffff&&wtOptionsOK(p)?p:(WTControl){0};
+}
+static int wtDegrees(int model,WTControl p){
+ static const int degrees[]={0,180,270,360,540,720,900,1080,1440};
+ return p.rotation?degrees[p.rotation]:model==300?1080:900;
+}
+static int wtMinimum(int model,WTControl p){
+ /* Percent of the selected limit. No automatic boost on direct-drive hardware. */
+ if(p.minimum)return (p.minimum-1)*5;
+ if(model==29||model==920||model==923||model==25||model==27)return 15;
+ return model==300||model==150||model==248?5:0;
+}
 typedef struct {
  int resolution,bloom,sun,aa,af,stick,dead;
- int keys[9],pad[PAD_COUNT];
+ int keys[OR_KEYS],pad[PAD_COUNT];
  int force,vibration,shared,crt,intensity;
  int reflect;
  int freeplay,level,bonus,region,autoskip,sensitivity,ramp,display,music,motor,effects;
@@ -10,11 +46,17 @@ typedef struct {
  int refresh; /* 0 = original, 1 = interpolated race display */
  int style,fx[12]; /* 10: car shadow opacity, 11: edge softness */
  int voices,haptic[5]; /* gear, drift, impact, surface, triggers */
- int detail[5]; /* draw range, LOD, depth precision, cutout AA, particles */
+ int detail[6]; /* draw range, LOD, depth precision, cutout AA, particles, edge blur */
  int lens[3];
  int chrono[3]; /* retain PB, ghost opacity, split notices */
+ int skid; /* percentage of effects bus */
+ int vsync;
+ int wheel; /* wheel forces: 0 physics, 1 the game's own, 2 both */
+ int ffbTune; /* 0 Auto, 1 Classic, 2 Centre, 3 Road, 4 Both */
+ WTControl output;
+ int courses,attractAudio;
 } ORSettings;
-enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL};
+enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB,WHEEL_COMPARE,INPUT_TEST,INPUT_CAL};
 static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
 static const int heights[]={720,900,1080,1440,1800,2160,1080,1440,1600,1080,1440};
 enum {RES_COUNT=sizeof widths/sizeof *widths};
@@ -23,49 +65,66 @@ static int activeReflection;
 
 
 static const ORSettings defaults={5,10,10,1,4,0,14,
- {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V},
+ {SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_C,SDL_SCANCODE_RETURN,SDL_SCANCODE_Z,SDL_SCANCODE_X,SDL_SCANCODE_V,SDL_SCANCODE_T,SDL_SCANCODE_S},
  {32,33,SDL_CONTROLLER_BUTTON_BACK,SDL_CONTROLLER_BUTTON_START,SDL_CONTROLLER_BUTTON_Y,SDL_CONTROLLER_BUTTON_A,SDL_CONTROLLER_BUTTON_DPAD_UP,SDL_CONTROLLER_BUTTON_DPAD_DOWN,
-  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1}};
+  SDL_CONTROLLER_BUTTON_LEFTSHOULDER,SDL_CONTROLLER_BUTTON_RIGHTSHOULDER},6,7,0,0,10,2, 1,2,0,1,1,100,10,0,100,100,100,{0,0,0,0},0,2,{2,2,2,2,2,1,2,2,2,2,2,2},100,{7,6,9,5,5},{0,0,0,0,0},{0,0,0},{1,6,1},100,1,0,0,{0}};
 static void coastPreset(ORSettings *v,int p){
  static const int values[4][12]={{0,0,0,0,0,0,0,0,0,0,2,0},{1,1,1,1,0,1,1,1,1,1,2,1},{2,2,2,2,2,1,2,2,2,2,2,2},{2,2,2,2,3,1,2,3,2,2,2,2}};
  v->style=p;memcpy(v->fx,values[p],sizeof v->fx);
 }
 static int coastValid(const ORSettings *v){
  if((unsigned)v->style>3)return 0;
- for(int i=0;i<12;i++)if((unsigned)v->fx[i]>(i==5?1:3))return 0;
+ for(int i=0;i<12;i++)if((unsigned)v->fx[i]>3)return 0;
  return 1;
 }
 static ORSettings current,draft;
+static int wtMethodSaved;
 // Preserve older INI files. The race renderer prioritizes temporal, then SMAA,
 // then the output FXAA pass. Keep the two settings pages in sync.
+static int dlStatus(void);
 static int raceAA(const ORSettings *o){
- return o->advanced[2]?2+o->advanced[2]:o->fx[5]?2:o->aa;
+ return o->advanced[2]?4+o->advanced[2]:o->fx[5]?1+o->fx[5]:o->aa;
 }
 static const wchar_t *aaName(const ORSettings *o){
- static const wchar_t *names[]={L"Off",L"FXAA",L"SMAA 1x",L"TAA Light",L"TAA Balanced",L"TAA Strong"};
- return names[raceAA(o)];
+ static const wchar_t *names[]={L"Off",L"FXAA",L"SMAA 1x",L"SMAA Ultra",L"NVIDIA DLAA",L"TAA Light",L"TAA Balanced",L"TAA Strong"};
+ return raceAA(o)==4&&(split_id||dlStatus()<0)?L"DLAA (off)":names[raceAA(o)];
+}
+static const wchar_t *aaHint(void){
+ if(raceAA(&draft)==4)return split_id?L"Single player only  /  SMAA Ultra in split":dlStatus()<0?L"DLAA unavailable  /  Using SMAA Ultra":L"GeForce RTX  /  Native resolution";
+ return raceAA(&draft)==3?L"Color edges   /   No frame history":L"Race AA   /   Applied on resume";
 }
 static void selectAA(int mode){
- draft.advanced[2]=mode>2?mode-2:0;
- draft.fx[5]=mode>=2;
+ draft.advanced[2]=mode>4?mode-4:0;
+ draft.fx[5]=mode==4?3:mode==3?2:mode>=2;
  draft.aa=mode!=0;
 }
 static int page,row,orListen,activeRes,saveError;
 int arcade_free,arcade_level;
-static int bootRegion,bootDisplay;
+/* Read the game's own operator assignments unless explicitly overridden.
+   The 15-course option is local to solo selection, never linked cabinets. */
+unsigned or2_operator_value(unsigned native,int sound){
+ if(split_id)return native;
+ if(sound)return current.attractAudio?(unsigned)(current.attractAudio==2):native;
+ return current.courses?2u:native;
+}
+static int bootRegion,bootDisplay,bootBoard;
+/* The game only starts its wheel boards while it boots. */
+static int wheelPending(void){return current.wheel&&!bootBoard;}
 int arcade_timer(int ticks){
  if(ticks<=0||!current.bonus)return ticks;
  int t=ticks+current.bonus*60;
  return t<600?600:t;
 }
-static int pending(void){return arcade_free!=current.freeplay||bootRegion!=current.region||bootDisplay!=current.display||activeRes!=current.resolution||activeReflection!=current.reflect;}
+static int pending(void){return wheelPending()||arcade_free!=current.freeplay||bootRegion!=current.region||bootDisplay!=current.display||activeRes!=current.resolution||activeReflection!=current.reflect;}
 static char cfg[MAX_PATH+80];
 int or2_w=3840,or2_h=2160,or2_display_w=3840,or2_display_h=2160,or2_af=16;
 float or2_bloom=1,or2_sun=1;
 static int valid_settings(const ORSettings *o){
+ if(!wtOptionsOK(o->output))return 0;
+ if((unsigned)o->vsync>1||(unsigned)o->ffbTune>4)return 0;
  for(int i=0;i<4;i++)if((unsigned)o->advanced[i]>3)return 0;
  for(int i=0;i<5;i++)if((unsigned)o->haptic[i]>10)return 0;
- if((unsigned)o->voices>100)return 0;
+ if((unsigned)o->voices>100||(unsigned)o->wheel>2)return 0;
  if(!coastValid(o))return 0;
  if((unsigned)o->freeplay>1||(unsigned)o->level>4||o->bonus< -15||o->bonus>30||o->bonus%5||
     (unsigned)o->region>2||(unsigned)o->autoskip>1||o->sensitivity<50||o->sensitivity>150||
@@ -75,7 +134,7 @@ static int valid_settings(const ORSettings *o){
     (unsigned)o->aa>1||(unsigned)o->af>4||(unsigned)o->stick>1||(unsigned)o->dead>40)return 0;
  if((unsigned)o->force>10||(unsigned)o->vibration>10||(unsigned)o->shared>1||
     (unsigned)o->crt>5||(unsigned)o->intensity>10)return 0;
- for(int i=0;i<9;i++){
+ for(int i=0;i<OR_KEYS;i++){
    if(o->keys[i]<1||o->keys[i]>=SDL_NUM_SCANCODES||o->keys[i]==SDL_SCANCODE_ESCAPE)return 0;
    for(int j=0;j<i;j++)if(o->keys[j]==o->keys[i])return 0;
  }
@@ -86,8 +145,8 @@ static int valid_settings(const ORSettings *o){
  return 1;
 }
 static void or2_params(void){
- extern void or2_mix_levels(int,int,int,int);
- or2_mix_levels(split_id==2?0:current.music,split_id?current.motor*7/10:current.motor,split_id?current.effects/2:current.effects,split_id?current.voices/2:current.voices);
+ extern void or2_mix_levels(int,int,int,int,int);
+ or2_mix_levels(split_id==2?0:current.music,split_id?current.motor*7/10:current.motor,split_id?current.effects/2:current.effects,split_id?current.voices/2:current.voices,current.skid);
  fprintf(stderr,"[arcade] free %d level %d seconds %+d region %d auto %d stick %d keyboard %d display %d mix %d/%d/%d\n",
  current.freeplay,current.level,current.bonus,current.region,current.autoskip,current.sensitivity,current.ramp,current.display,current.music,current.motor,current.effects);
  or2_bloom=current.bloom*.1f;or2_sun=current.sun*.1f;or2_af=1<<current.af;
@@ -99,14 +158,26 @@ void or2_load(void){
  char exe[MAX_PATH+1]={0};GetModuleFileNameA(NULL,exe,MAX_PATH);
  char *last=strrchr(exe,'\\');if(last)*last=0;
  snprintf(cfg,sizeof cfg,"%s\\..\\%s",exe,getenv("OR2_PROBE")&&getenv("OR2_QA_CFG")?"qaMenu\\test.ini":"OutRun.ini");
- split_open();radioScan();current=defaults;
+ split_open();radioScan();current=defaults;wtMethodSaved=0;
+ /* Legacy environment setting seeds profiles that have no saved choice. */
+ if(getenv("LINDBERGH_VSYNC"))current.vsync=!!env_int("LINDBERGH_VSYNC",1);
  FILE *f=fopen(cfg,"r");
  portable_profile_invalid=!f;
  if(f){
-   ORSettings o=defaults;
+   ORSettings o=current;
    int ok=fscanf(f,"[OutRun]\nresolution=%d\nbloom=%d\nsun=%d\nfxaa=%d\naf=%d\nstick=%d\ndeadzone=%d\nkeyboard=",
       &o.resolution,&o.bloom,&o.sun,&o.aa,&o.af,&o.stick,&o.dead)==7;
    for(int i=0;i<9;i++)ok&=fscanf(f,"%d",&o.keys[i])==1;
+   /* Existing profiles can already have T or S assigned. Never displace
+      a driving key when adding the two operator switches. */
+   for(int i=OR_TEST;i<OR_KEYS;i++){
+    int key=defaults.keys[i];
+    for(int candidate=SDL_SCANCODE_A;;candidate++){
+     int used=0;for(int j=0;j<i;j++)if(o.keys[j]==key)used=1;
+     if(!used){o.keys[i]=key;break;}
+     key=candidate;
+    }
+   }
    for(int i=0;i<8;i++)ok&=fscanf(f,i?"%d":"\ncontroller=%d",&o.pad[i])==1;
    int songsRead=fscanf(f,"%d%d",&o.pad[PAD_PREV],&o.pad[PAD_NEXT]);
    if(songsRead==1)ok=0;
@@ -135,10 +206,50 @@ void or2_load(void){
    o.voices=o.effects; /* old mixer used the same slider for both */
    char line[160];
    while(fgets(line,sizeof line,f)){
+    if(!strncmp(line,"operator_options=",17)){
+     int courses,audio;
+     if(sscanf(line+17,"%d %d",&courses,&audio)==2&&(unsigned)courses<2&&(unsigned)audio<3){
+       o.courses=courses;o.attractAudio=audio;
+     }
+     continue;
+    }
+    if(!strncmp(line,"operator_keys=",14)){
+     ORSettings candidate=o;
+     if(sscanf(line+14,"%d %d",&candidate.keys[OR_TEST],&candidate.keys[OR_SERVICE])==2&&valid_settings(&candidate))o=candidate;
+     continue;
+    }
+    if(!strncmp(line,"ffb_output=",11)){
+     size_t digits=strspn(line+11,"0123456789");
+     if(digits&&digits<=7&&!line[11+digits+strspn(line+11+digits," \t\r\n")])
+     {
+       int v=atoi(line+11);o.output=wtUnpack(v);
+       wtMethodSaved=wtPack(o.output)==v;
+     }
+     continue;
+    }
+    if(!strncmp(line,"ffb_tune=",9)){
+     if(line[9]>='0'&&line[9]<='4'&&!line[10+strspn(line+10," \t\r\n")])o.ffbTune=line[9]-'0';
+     continue;
+    }
+    if(!strncmp(line,"vsync=",6)){
+     if((line[6]=='0'||line[6]=='1')&&line[7+strspn(line+7," \t\r\n")]==0)o.vsync=line[6]-'0';
+     continue;
+    }
     int hz;if(sscanf(line,"frame_rate=%d",&hz)==1){o.refresh=hz==120;continue;}
     ORSettings t=o;
     if(sscanf(line,"drive_audio=%d %d %d %d %d %d",&t.voices,t.haptic,t.haptic+1,t.haptic+2,t.haptic+3,t.haptic+4)==6){
      if(valid_settings(&t))o=t;
+     continue;
+    }
+    if(sscanf(line,"tyre_skid=%d",&t.skid)==1){
+     if((unsigned)t.skid<=100)o=t;
+     continue;
+    }
+    if(sscanf(line,"wheel=%d",&t.wheel)==1){
+     if((unsigned)t.wheel<3)o=t;continue;
+    }
+    if(sscanf(line,"edge_blur=%d",t.detail+5)==1){
+     if((unsigned)t.detail[5]<3)o=t;
      continue;
     }
     int *d=t.detail;
@@ -163,7 +274,7 @@ void or2_load(void){
     if((count==9||count==11||count==13)&&coastValid(&t))o=t;
    }
    fclose(f);if(ok&&valid_settings(&o))current=o;else {
-     portable_profile_invalid=1;
+     portable_profile_invalid=1;wtMethodSaved=0;
      fprintf(stderr,"[or2-settings] invalid profile, using defaults\n");
    }
  }
@@ -171,7 +282,21 @@ void or2_load(void){
  char code[2]={(char)('0'+bootRegion),0};
  _putenv_s("LINDBERGH_REGION",code);_putenv_s("LINDBERGH_COUNTRY",code);
  activeRes=current.resolution;or2_w=widths[activeRes];or2_h=heights[activeRes];activeReflection=current.reflect;or2_cube=128<<activeReflection;if(split_id){arcade_free=1;activeRes=getenv("OR2_PROBE")&&!getenv("OR2_FULL")?0:9;or2_w=widths[activeRes];or2_h=heights[activeRes];if(split_vertical){or2_w=1920;or2_h=2160;}}
+ extern void or2_board_enable(void);
+ bootBoard=current.wheel!=0;if(bootBoard)or2_board_enable();
  or2_params();
+}
+/* Marks the wheel start-up. A mark left by a crash or a hang means the next
+   launch leaves the start-up out once. A normal exit clears it. */
+static char boardMark[MAX_PATH+100];
+static void board_mark_clear(void){DeleteFileA(boardMark);}
+int or2_board_guard(int begin){
+ if(!begin){board_mark_clear();return 1;}
+ snprintf(boardMark,sizeof boardMark,"%s.wheel%d",cfg,split_id);
+ if(DeleteFileA(boardMark))return 0;
+ FILE *f=fopen(boardMark,"w");if(f)fclose(f);
+ atexit(board_mark_clear);
+ return 1;
 }
 static int commit_settings(void){
  char temp[sizeof cfg+24];snprintf(temp,sizeof temp,"%s.%lu.tmp",cfg,GetCurrentProcessId());
@@ -189,21 +314,32 @@ static int commit_settings(void){
  fprintf(f,"advanced=%d %d %d %d\n",draft.advanced[0],draft.advanced[1],draft.advanced[2],draft.advanced[3]);
  fprintf(f,"chrono=%d %d %d\n",draft.chrono[0],draft.chrono[1],draft.chrono[2]);
  fprintf(f,"camera=%d %d %d\n",draft.lens[0],draft.lens[1],draft.lens[2]);
+ fprintf(f,"operator_options=%d %d\n",draft.courses,draft.attractAudio);
+ fprintf(f,"operator_keys=%d %d\n",draft.keys[OR_TEST],draft.keys[OR_SERVICE]);
+ fprintf(f,"edge_blur=%d\n",draft.detail[5]);
  fprintf(f,"scene_detail=%d %d %d %d %d\n",draft.detail[0],draft.detail[1],draft.detail[2],draft.detail[3],draft.detail[4]);
  fprintf(f,"drive_audio=%d %d %d %d %d %d\n",draft.voices,draft.haptic[0],draft.haptic[1],draft.haptic[2],draft.haptic[3],draft.haptic[4]);
- fprintf(f,"frame_rate=%d\n",draft.refresh?120:60);
+ fprintf(f,"tyre_skid=%d\n",draft.skid);
+ int saveMethod=wtMethodSaved||page==WHEEL_LAB||(page==FEEDBACK&&wtActive)||wtPack(draft.output);
+ if(saveMethod)
+  fprintf(f,"ffb_output=%d\n",wtPack(draft.output));
+ fprintf(f,"wheel=%d\nffb_tune=%d\n",draft.wheel,draft.ffbTune);
+ fprintf(f,"frame_rate=%d\nvsync=%d\n",draft.refresh?120:60,draft.vsync);
  int ok=!ferror(f);if(fclose(f)!=0)ok=0;
  if(!ok||!MoveFileExA(temp,cfg,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){DeleteFileA(temp);return 0;}
+ wtMethodSaved=!!saveMethod;
  current=draft;or2_params();
  if(pair){
-  LONG h=current.force|(current.vibration<<4);
+  LONG h=current.force|(current.vibration<<4)|(current.wheel<<28);
   for(int j=0;j<5;j++)h|=current.haptic[j]<<(8+j*4);
   InterlockedExchange(&pair->rumble,h);
   InterlockedExchange(&pair->mix,current.music|(current.motor<<7)|(current.effects<<14)|(current.voices<<21));
-  InterlockedExchange(&pair->tuning,0x10000|current.sensitivity|(current.ramp<<8));
-  LONG details=0x400;for(int i=0;i<5;i++)details|=current.detail[i]<<(2*i);
+  InterlockedExchange(&pair->wheelControl,wtPack(current.output));
+  InterlockedExchange(&pair->tuning,0x10000|current.sensitivity|(current.ramp<<8)|(current.skid<<17)|(current.ffbTune<<24));
+  LONG details=0x1000;for(int i=0;i<6;i++)details|=current.detail[i]<<(2*i);
   InterlockedExchange(&pair->camera,4096|current.lens[0]|(current.lens[1]<<4)|(current.lens[2]<<8));
   InterlockedExchange(&pair->details,details);
+  InterlockedExchange(&pair->syncChoice,1+current.vsync);
   InterlockedExchange(&pair->rate,current.refresh?120:60);
   InterlockedIncrement(&pair->resetStats);
   LONG v=4|current.style;for(int i=0;i<12;i++)v|=current.fx[i]<<(3+i*2);LONG a=current.aa<<8;for(int i=0;i<4;i++)a|=current.advanced[i]<<(2*i);InterlockedExchange(&pair->advanced,a);InterlockedExchange(&pair->styles,v);}
@@ -213,15 +349,19 @@ static void syncDrive(void){
  if(!pair||!pair->tuning)return;
  LONG h=pair->rumble,m=pair->mix;
  if(pair->camera)for(int j=0;j<3;j++)current.lens[j]=(pair->camera>>(4*j))&15;
- current.force=h&15;current.vibration=(h>>4)&15;
+ current.output=wtUnpack(pair->wheelControl);
+ current.force=h&15;current.vibration=(h>>4)&15;current.wheel=(h>>28)&3;
  for(int j=0;j<5;j++)current.haptic[j]=(h>>(8+j*4))&15;
  current.music=m&127;current.motor=(m>>7)&127;current.effects=(m>>14)&127;current.voices=(m>>21)&127;
- current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;
+ current.sensitivity=pair->tuning&255;current.ramp=(pair->tuning>>8)&255;current.skid=(pair->tuning>>17)&127;current.ffbTune=(pair->tuning>>24)&7;
  or2_params();
 }
 static int pedal(SDL_GameController *p,int i){
  if(!p)return 0;
- int v=current.pad[i];
+ /* The launcher maps the wheel to the stock logical actions. Keep its
+    calibrated axes and paddle assignments independent of gamepad remaps. */
+ int wheel=wtPad(p),v=wheel?defaults.pad[i]:current.pad[i];
+ if(v>=32&&wheel)return wtTrigger(p,v!=32);
  if(v>=32)return SDL_GameControllerGetAxis(p,v==32?SDL_CONTROLLER_AXIS_TRIGGERRIGHT:SDL_CONTROLLER_AXIS_TRIGGERLEFT);
  return SDL_GameControllerGetButton(p,v)?32767:0;
 }

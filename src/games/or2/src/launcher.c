@@ -5,23 +5,24 @@
 #include <stdio.h>
 #include <wchar.h>
 static int probe;
-static const wchar_t *title=L"OutRun 2 SP";
+static const wchar_t *title=L"OutRun 2 SP SDX";
 static int warn(const wchar_t *s){
  if(!probe)MessageBoxW(NULL,s,title,MB_ICONWARNING|MB_OK);
  return 1;
 }
+#include "../../../portable_path.h"
+static SdxRoot localRoot;
+static void releaseRoot(void){sdxClose(&localRoot);}
 #include "drivers.h"
+#include "display.h"
 #include "start_menu.h"
 /* 75 is the graphics restart handled by the single-player script.
    76 returns to this still-running launcher from either view. */
 enum { SHOW_START_MENU=76 };
 static int runSession(int action){
- wchar_t base[MAX_PATH],exe[MAX_PATH],cwd[MAX_PATH],name[120];
- DWORD len=GetModuleFileNameW(NULL,base,MAX_PATH);
- if(!len||len>MAX_PATH-72)return warn(L"Sökvägen är för lång.");
- *wcsrchr(base,L'\\')=0;
- swprintf(exe,MAX_PATH,L"%ls\\or2.exe",base);
- *wcsrchr(base,L'\\')=0;
+ const wchar_t *base=localRoot.path;
+ wchar_t exe[MAX_PATH],cwd[MAX_PATH],name[120];
+ swprintf(exe,MAX_PATH,L"%ls\\win64\\or2.exe",base);
  swprintf(cwd,MAX_PATH,L"%ls\\test\\disk0\\Jennifer",base);
  if(action==1){
    wchar_t sys[MAX_PATH],command[]=L"cmd.exe /d /c call \"Start OutRun 2 SP.cmd\"";
@@ -94,10 +95,28 @@ static int runSession(int action){
 
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show){
  probe=GetEnvironmentVariableW(L"OR2_PROBE",NULL,0)&&GetEnvironmentVariableW(L"LINDBERGH_HIDDEN",NULL,0);
+ if(!sdxOpen(&localRoot,2))return warn(L"Could not open Local. Check access to the Windows temporary folder.");
+ atexit(releaseRoot);
+ /* SDL and the graphics driver inspect the image path themselves. Start
+    through the short name before loading a profile or taking the mutex. */
+ if(localRoot.link){
+   wchar_t exe[MAX_PATH],line[]=L"OutRun-Launcher.exe --short-root";
+   swprintf(exe,MAX_PATH,L"%ls\\win64\\OutRun-Launcher.exe",localRoot.path);
+   STARTUPINFOW si={0};si.cb=sizeof si;
+   PROCESS_INFORMATION pi={0};
+   if(!wcscmp(args,L"--short-root")||
+      !CreateProcessW(exe,line,NULL,NULL,FALSE,CREATE_NO_WINDOW,NULL,localRoot.path,&si,&pi))
+     return warn(L"Cannot start the menu from the local game folder.");
+   CloseHandle(pi.hThread);
+   DWORD code=1;
+   if(WaitForSingleObject(pi.hProcess,INFINITE)==WAIT_OBJECT_0)GetExitCodeProcess(pi.hProcess,&code);
+   CloseHandle(pi.hProcess);return (int)code;
+ }
  HANDLE guard=CreateMutexW(NULL,FALSE,L"Local\\OR2SP_SplitScreen_Guard");
- if(!guard||GetLastError()==ERROR_ALREADY_EXISTS)return warn(L"OutRun 2 SP körs redan.");
+ if(!guard||GetLastError()==ERROR_ALREADY_EXISTS)return warn(L"OutRun 2 SP SDX körs redan.");
  if(!loadGarage(0))return warn(L"Kunde inte öppna profilmappen.");
  SetEnvironmentVariableW(L"OR2_LAUNCHED",L"1");
+ displayLoad();
  wchar_t nvram[1024]={0},trigger[64]={0};
  GetEnvironmentVariableW(L"LINDBERGH_NVRAM",nvram,1024);
  GetEnvironmentVariableW(L"OR2_MENU_TEST",trigger,64);
@@ -111,6 +130,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show){
    if(action<0)return warn(L"Kunde inte öppna startmenyn.");
    if(!action)return 0;
    if(!openSheet())return warn(L"Kunde inte öppna resultatlistan.");
+   displayUse(action==1?shown:SHOW_FLAT);      /* split screen has no 3D of its own */
    int result=runSession(action);
    UnmapViewOfFile(sheet);CloseHandle(sheetHandle);sheet=NULL;
    SetEnvironmentVariableW(L"OR2_SHEET",NULL);

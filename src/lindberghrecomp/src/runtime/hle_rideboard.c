@@ -23,8 +23,13 @@
 #include <string.h>
 
 #include "lindbergh_rt.h"
+#define OR2_BOARD_MODEL
+#include "or2_board.h"
 
-#define RIDE_FD 0x7D00          /* a descriptor nothing else hands out */
+/* SDX builds an i386 fd_set on the guest stack for both /dev/tts ports.
+ * Keep both indices inside the set even when the wheel board is disabled. */
+#define RIDE_FD (BOARD_FD + 1)
+_Static_assert(RIDE_FD + 1 < BOARD_FD_LIMIT, "serial port exceeds guest fd_set");
 
 static const char *g_dev="/dev/tts/0";       /* the device path that is the board, or NULL */
 static int g_open;
@@ -166,13 +171,14 @@ void rideboard_close(void) { g_open = 0; }
 /* The termios calls the game makes on the port. Only the board has a port. */
 static void h_tcgetattr(CPU *c)
 {
-    if (!rideboard_is((int)A32(0))) { RET(-1); return; }
+    if (!rideboard_is((int)A32(0)) && !or2_board_is((int)A32(0))) { RET(-1); return; }
     if (A32(1)) memset(APTR(1), 0, 60);     /* struct termios on i386 Linux */
     RET(0);
 }
-static void h_tcsetattr(CPU *c) { RET(rideboard_is((int)A32(0)) ? 0 : -1); }
+static void h_tcsetattr(CPU *c) { RET(rideboard_is((int)A32(0)) || or2_board_is((int)A32(0)) ? 0 : -1); }
 static void h_tcflush(CPU *c)
 {
+    if (or2_board_is((int)A32(0))) { or2_board_flush(); RET(0); return; }
     if (!rideboard_is((int)A32(0))) { RET(-1); return; }
     rideboard_flush();
     RET(0);

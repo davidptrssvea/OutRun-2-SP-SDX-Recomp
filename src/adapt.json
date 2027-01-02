@@ -1754,7 +1754,7 @@
     18701,
     18701,
     [
-     "    /* Desktop cabinet without motors. */\n    wr32(0x0866D460u,12); wr32(0x0866D48Cu,2);\n    c->eax=1; c->esp+=4; return;\n"
+     "    /* Desktop cabinet without motors, unless the wheel boards are on. */\n    { extern int or2_board_start(void); if(or2_board_start()) {\n    wr32(0x0866D460u,12); wr32(0x0866D48Cu,2);\n    c->eax=1; c->esp+=4; return; } }\n"
     ]
    ],
    [
@@ -2318,6 +2318,17 @@
     ]
    ],
    [
+    668,
+    669,
+    [
+     "    extern void or2_glTexImage2D(GLenum,GLint,GLint,GLsizei,GLsizei,GLint,GLenum,GLenum,const void *);\n    or2_glTexImage2D",
+     [
+      16,
+      null
+     ]
+    ]
+   ],
+   [
     669,
     672,
     [
@@ -2360,6 +2371,17 @@
      [
       3,
       33
+     ]
+    ]
+   ],
+   [
+    738,
+    739,
+    [
+     "    extern void or2_glViewport(GLint,GLint,GLsizei,GLsizei);\n    or2_glViewport",
+     [
+      14,
+      null
      ]
     ]
    ],
