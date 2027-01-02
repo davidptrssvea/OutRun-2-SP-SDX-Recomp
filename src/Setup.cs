@@ -136,7 +136,7 @@ sealed class Setup:Form {
   LabelAt(new Label(),"02    DISPLAY & GRAPHICS",34,260,750,26,gold);
   Choices(display,"DISPLAY",34,214,Screen.AllScreens.Select((s,i)=>(i+1)+"   /   "+s.Bounds.Width+" x "+s.Bounds.Height).ToArray(),Kit.Number(Kit.Monitor,0));
   Choices(preset,"PROFILE",263,206,new[]{"Arcade Original","Arcade Plus","Deluxe","Sunset Edition"},Read("coast",2));
-  Choices(resolution,"INTERNAL SIZE",484,175,new[]{"1280 x 720","1600 x 900","1920 x 1080","2560 x 1440","3200 x 1800","3840 x 2160","2560 x 1080","3440 x 1440","3840 x 1600","3840 x 1080","5120 x 1440"},Read("resolution",2));
+  Choices(resolution,"INTERNAL SIZE",484,175,new[]{"1280 x 720","1600 x 900","1920 x 1080","2560 x 1440","3200 x 1800","3840 x 2160","2560 x 1080","3440 x 1440","3840 x 1600","3840 x 1080","5120 x 1440","5120 x 2160","7680 x 1440"},Read("resolution",2));
   Choices(rate,"REFRESH",674,112,new[]{"60 Hz","120 Hz 3D"},Read("frame_rate",60)==120?1:0);
   LabelAt(new Label(),"03    INPUT CHECK     /     PRESS A BUTTON OR AN ARROW KEY",34,371,760,24,gold,14);
   LabelAt(pad,"",34,403,752,32,Color.White,15);

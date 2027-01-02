@@ -25,6 +25,7 @@ static float sample(const SegaBuf *b,uint32_t i,int c){
     assert(i<96 && !c);return b->pcm[i];
 }
 """
+code += section("or2_radio.h", "static int pickFromBank(", "unsigned or2_pick_song(")
 code += section("or2_deluxe.h", "typedef struct {float x,y,z,w;unsigned char rgba", "void or2_race_sprite")
 code += section("host_sdl.c", "typedef struct {int dir;unsigned start;}", "static int menuArrow")
 code += section("or2_viewfinder.h", "static void lensStick", "static int studioLoop")
@@ -35,6 +36,16 @@ static RaceVertex vertex(float x,float y,float u,float v){
     return a;
 }
 int main(void){
+    for(int tile=7;tile<=15;tile+=8)for(int count=0;count<=512;count+=16){
+        int base=tile==7?0:7,seen[527]={0};
+        for(int i=0;i<7+count;i++){
+            int id=pickFromBank(tile,count,i,-1);
+            assert((id>=base&&id<base+7)||(id>=15&&id<15+count));
+            assert(!seen[id]++);
+            for(int j=0;j<7+count;j++)assert(pickFromBank(tile,count,j,id)!=id);
+        }
+    }
+    puts("PASS both radio banks, 0 to 512 custom tracks and no consecutive repeats");
     for(int wide=0;wide<2;wide++)for(int fade=0;fade<=10;fade++)for(int hide=0;hide<4;hide++){
         for(int i=0;i<5;i++){
             int u[]={1,93,185,1,1},v[]={351,351,351,511,355},d[]={90,90,90,210,130};

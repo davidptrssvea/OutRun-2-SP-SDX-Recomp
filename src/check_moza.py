@@ -486,7 +486,7 @@ static void checkR3(int count){
   wtInputEvent(&d,js,&e,&held);assert(d.button==1&&d.p.keys[0]==128+4*h+dir);
   e.jhat.value=1<<((dir+1)%4);wtInputEvent(&d,js,&e,&held);assert(d.button==1);
   e.jhat.value=0;wtInputEvent(&d,js,&e,&held);
-  assert(wtSaveAt(guid,&d.p,1)&&wtLoad(guid,&d.p)&&wtInstall(guid,&d.p));
+  assert(wtSaveAt(guid,&d.p,1));assert(wtLoad(guid,&d.p));assert(wtInstall(guid,&d.p));
   assert(!SDL_JoystickSetVirtualHat(js,h,mask));SDL_GameControllerUpdate();
   assert(SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_START));
   for(int b=SDL_CONTROLLER_BUTTON_DPAD_UP;b<=SDL_CONTROLLER_BUTTON_DPAD_RIGHT;b++)assert(!SDL_GameControllerGetButton(pad,b));
@@ -589,6 +589,23 @@ int main(void){
  for(int i=0;i<SDL_NumJoysticks();i++)if(wtCRP(i)||wtModel(i)==WT_R3||wtModel(i)==WT_R12||wtModel(i)==WT_RS50){
   fprintf(stderr,"Disconnect physical MOZA R3, R12, CRP pedals and RS50 for this virtual test.\n");
   SDL_Quit();return 2;
+ }
+ {
+  int ix=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,16,0);
+  assert(ix>=0);
+  SDL_GameController *pad=SDL_GameControllerOpen(ix);assert(pad&&!wtPad(pad));
+  SDL_Joystick *js=SDL_GameControllerGetJoystick(pad);
+  current.pad[6]=OR_RS_UP;current.pad[7]=OR_RS_DOWN;
+  for(int d=-1;d<=1;d++){
+   assert(!SDL_JoystickSetVirtualAxis(js,SDL_CONTROLLER_AXIS_RIGHTY,30000*d));
+   SDL_GameControllerUpdate();
+   assert(!!pedal(pad,6)==(d<0)&&!!pedal(pad,7)==(d>0));
+  }
+  current.pad[6]=SDL_CONTROLLER_BUTTON_B;
+  assert(!SDL_JoystickSetVirtualButton(js,SDL_CONTROLLER_BUTTON_B,1));
+  SDL_GameControllerUpdate();assert(pedal(pad,6)==32767);
+  SDL_GameControllerClose(pad);assert(!SDL_JoystickDetachVirtual(ix));current=defaults;
+  puts("PASS virtual pad right stick up, neutral, down and B");
  }
  wcscpy(localRoot.path,L".");
  {
@@ -715,7 +732,8 @@ if __name__ == '__main__':
     source = source.replace('/* INPUT_LAB_CONTROLS */', controls)
     host = (src / 'lindberghrecomp/src/runtime/host_sdl.c').read_text(encoding="utf-8")
     config = (src / 'lindberghrecomp/src/runtime/or2_config.h').read_text(encoding="utf-8")
-    radio = config[config.index('static int pedal('):config.index('/* Seed a portable install')]
+    radio = config[config.index('enum { OR_RS_UP'):config.index('enum { PAD_PREV')]
+    radio += config[config.index('static int pedal('):config.index('/* Seed a portable install')]
     radio += host[host.index('static unsigned trackHeld'):host.index('static SDL_Joystick *wtLever;')]
     source = source.replace('/* PRODUCTION_RADIO */',radio)
     compiler = os.environ.get('SDX_GCC') or shutil.which('gcc.exe')

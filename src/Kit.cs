@@ -17,7 +17,7 @@ using System.Drawing.Drawing2D;
 
 [assembly: System.Reflection.AssemblyInformationalVersion(Kit.Version)]
 static class Kit {
- internal const string Version="0.8.0-rc8";
+ internal const string Version="0.8.0-rc9";
  internal static readonly string Host=AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\');
  internal static readonly string Root=Releases.Home(Host,Version);
  internal static string Bundle=Host;
@@ -427,7 +427,7 @@ static class Kit {
  // Keep rollback copies on the same volume. Never clean a recovery directory
  // if a locked file prevents restoring it. The installer owns only game.lock paths.
  internal static void Commit(string work,string staging,string newBin,bool repair,int screen,ref bool keep,string targetVersion){
-    string previous=Path.Combine(work,"old-bin"), undo=Path.Combine(work,"undo");
+    string undo=Path.Combine(work,"undo");
     var rollback=new Stack<Action>();
     Directory.CreateDirectory(undo);
     Action<string,string> put=(incoming,target)=>{
@@ -461,12 +461,26 @@ static class Kit {
           if(!File.Exists(target)||Hash(target)!=fields[0])put(Child(staging,fields[2]),target);
         }
       }
-      if(Directory.Exists(Bin)){
-        PlainTree(Bin);Directory.Move(Bin,previous);
-        rollback.Push(()=>Directory.Move(previous,Bin));
+      // A scanner or Explorer may keep a handle on the staging directory
+      // after --configure exits. Commit each owned file with its own undo.
+      PlainTree(newBin);
+      if(Directory.Exists(Bin))PlainTree(Bin);
+      else{
+        Directory.CreateDirectory(Bin);
+        rollback.Push(()=>Directory.Delete(Bin));
       }
-      Directory.Move(newBin,Bin);
-      rollback.Push(()=>Directory.Move(Bin,newBin));
+      foreach(string file in Directory.GetFiles(newBin)){
+        string target=Path.Combine(Bin,Path.GetFileName(file));
+        for(int attempt=0;;attempt++){
+          try{put(file,target);break;}
+          catch(Exception ex){
+            int code=ex.HResult&65535;
+            if(attempt>=5||!(ex is UnauthorizedAccessException||
+               (ex is IOException&&(code==32||code==33)))||!File.Exists(file))throw;
+            System.Threading.Thread.Sleep(60<<attempt);
+          }
+        }
+      }
       put(cmd,Single);put(Path.Combine(work,"OutRun.ini"),Ini);put(display,Monitor);
       put(version,Installer);
     }catch(Exception failure){
@@ -515,7 +529,17 @@ static class Kit {
           @"Keep personal files outside Local\win64. Move extra items before upgrading.");
       }
       Commit(work,staging,newBin,source!=Game||restored>0,screen,ref keep,targetVersion);
-    }finally{if(!keep)Clean(work);}
+    }finally{
+      if(!keep){
+        try{Clean(work);}
+        catch(Exception e){
+          if(!(e is IOException||e is UnauthorizedAccessException))throw;
+          string warning="Close programs using the temporary folder, then remove "+work+". "+e.Message;
+          try{Report(warning);}catch(IOException){}catch(UnauthorizedAccessException){}
+          Console.Error.WriteLine(warning);
+        }
+      }
+    }
     Status("Ready to drive");
  }
 }

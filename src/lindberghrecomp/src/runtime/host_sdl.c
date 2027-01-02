@@ -538,6 +538,11 @@ unsigned or2_axis(unsigned ch){
        getenv("OR2_TEST") && getenv("OR2_QA_CFG") && getenv("LINDBERGH_HIDDEN") &&
        getenv("OR2_QA_ORIGINAL") && rd32(GVA(0x08303cf4)) == 10)
        return g_frame < 922 || g_frame >= 940 ? 63000 : 32768;
+   /* Isolated input replay: navigate from Splash Wave to Random. */
+   if(!split_id&&g_frame>=1815&&g_frame<2095&&getenv("OR2_QA_RANDOM")&&
+      getenv("OR2_PROBE")&&getenv("OR2_TEST")&&getenv("OR2_QA_CFG")&&
+      env_int("LINDBERGH_HIDDEN",0)&&rd32(GVA(0x08303cf4))==10)
+     return (g_frame-1815)%40<10?63768:32768;
    int arrow=menuArrow(pad,seat);
    if(arrow)return 32768+arrow;
    int x=mappedSteering(pad,&current,&wt);
@@ -554,9 +559,17 @@ unsigned or2_axis(unsigned ch){
  }
  if(ch==1||ch==2){
  int v=pedal(pad,ch-1);
+ /* On stock gamepads let A confirm alongside RT in the cabinet
+    selection screens. Keep rebinding, driving and wheels independent. */
+ if(ch==1&&pad&&!wtPad(pad)&&current.pad[5]==SDL_CONTROLLER_BUTTON_A&&
+    rd32(GVA(0x08303cf4))==10&&!notice_active()&&!g_pause_requested&&
+    SDL_GameControllerGetButton(pad,SDL_CONTROLLER_BUTTON_A))v=32767;
  if(seat==active && race_key(ch+1))v=32767;
  if(ch==1 && split_id==1 && g_frame>=3350 && g_frame<3670 && getenv("OR2_TEST") &&
     getenv("OR2_PROBE") && getenv("OR2_QA_CFG") && getenv("LINDBERGH_HIDDEN") && getenv("OR2_QA_TRAIL"))return 0;
+ if(ch==1&&!split_id&&g_frame>=1690&&g_frame<2120&&getenv("OR2_QA_RANDOM")&&
+    getenv("OR2_PROBE")&&getenv("OR2_TEST")&&getenv("OR2_QA_CFG")&&
+    env_int("LINDBERGH_HIDDEN",0)&&rd32(GVA(0x08303cf4))==10)return 0;
  if(seat==active && getenv("OR2_TEST") && ch==1 && g_frame>1100 && (g_frame%180<65 || (getenv("OR2_DRIVE") && g_frame>1700)))v=32767;
  return v>0?2*v:0;
  }
@@ -567,7 +580,8 @@ static unsigned g_pad_held;   /* both pads, as cabinet bits */
 static unsigned pad_bits(SDL_GameController *p, int *coin,unsigned blocked)
 {
     unsigned b = 0;
-    if(!(blocked&(1u<<5)) && pedal(p,5)>16000)b|=CAB_P1_TRIGGER;
+    if(!(blocked&(1u<<5)) && pedal(p,5)>16000 &&
+       !(rd32(GVA(0x08303cf4))==10&&!wtPad(p)&&current.pad[5]==SDL_CONTROLLER_BUTTON_A&&!notice_active()))b|=CAB_P1_TRIGGER;
     if(!(blocked&(1u<<3)) && !(inRace()&&(wtPad(p)||current.pad[3]==SDL_CONTROLLER_BUTTON_START))
        && pedal(p,3)>16000)b|=CAB_P1_START;
     int menuPOV=wtCabinetPOV(p,wtActive&&!inRace()&&!notice_active());
@@ -575,7 +589,9 @@ static unsigned pad_bits(SDL_GameController *p, int *coin,unsigned blocked)
     if(!(blocked&(1u<<7)) && (menuPOV>0||pedal(p,7)>16000))b|=CAB_P1_DOWN;
     int usedX=0;for(int n=0;n<PAD_COUNT;n++)if(current.pad[n]==SDL_CONTROLLER_BUTTON_X)usedX=1;
     if(!notice_active() && !usedX && SDL_GameControllerGetButton(p,SDL_CONTROLLER_BUTTON_X))b|=CAB_P1_BUTTON3;
-    if(!notice_active() && wtLogicalButton(p,SDL_CONTROLLER_BUTTON_B))b|=CAB_P1_BUTTON2;
+    int usedB=0;
+    if(!wtPad(p))for(int n=0;n<PAD_COUNT;n++)if(current.pad[n]==SDL_CONTROLLER_BUTTON_B)usedB=1;
+    if(!notice_active() && !usedB && wtLogicalButton(p,SDL_CONTROLLER_BUTTON_B))b|=CAB_P1_BUTTON2;
     *coin=!(blocked&(1u<<2)) && pedal(p,2)>16000;
     return b;
 }
@@ -1449,7 +1465,7 @@ int host_window_open(const char *title)
         return 0;
     }
 
-    fprintf(stderr,"[wheel] SDX Wheel Test 21 / 0.8.0-rc8 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
+    fprintf(stderr,"[wheel] SDX Wheel Test 21 / 0.8.0-rc9 / requested source %d tuning %d tyre feel %d\n",current.wheel,current.ffbTune,current.tyreFeel);
     for(int i=0;i<SDL_NumJoysticks();i++)if(wtModel(i)==WT_LINK){
         if(!SDL_WasInit(SDL_INIT_HAPTIC))SDL_InitSubSystem(SDL_INIT_HAPTIC);
         break;
@@ -2967,13 +2983,16 @@ static int hotd4_pause_loop(int w, int h)
             }
             if(orListen){
                 int input=-1;
-                if((e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)||(e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)){
+                if((e.type==SDL_KEYDOWN&&e.key.keysym.sym==SDLK_ESCAPE)||(page!=PAD&&e.type==SDL_CONTROLLERBUTTONDOWN&&e.cbutton.button==SDL_CONTROLLER_BUTTON_B)){
                     orListen=saveError=0;
                 }else if(page==KEYS&&e.type==SDL_KEYDOWN&&!e.key.repeat){
                     input=e.key.keysym.scancode;
                     if(input<=0||(input>=SDL_SCANCODE_F1&&input<=SDL_SCANCODE_F12)||input==SDL_SCANCODE_LGUI||input==SDL_SCANCODE_RGUI){input=-1;saveError=2;}
                 }else if(page==PAD){
                     if(e.type==SDL_CONTROLLERBUTTONDOWN)input=e.cbutton.button;
+                    if((row==8||row==9)&&e.type==SDL_CONTROLLERAXISMOTION&&
+                       e.caxis.axis==SDL_CONTROLLER_AXIS_RIGHTY&&abs(e.caxis.value)>22000)
+                        input=e.caxis.value<0?OR_RS_UP:OR_RS_DOWN;
                     if(e.type==SDL_CONTROLLERAXISMOTION && e.caxis.value>22000 &&
                       (e.caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT||e.caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERLEFT)){
                         if(row!=6)input=e.caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT?32:33;else saveError=2;
@@ -3068,6 +3087,7 @@ static int hotd4_pause_loop(int w, int h)
             }else if(page==HOME&&select&&wtActive&&row==canRetry+(split_id?3:4)){
                 quitRow=row;draft=current;
                 wtShowPreset=wtSpikeAvailable(pad_slot(driver_id()));
+                wtShowArc=wheels[pad_slot(driver_id())].model==WT_EVO_MAX;
                 wtShowDriver=!pair;
                 stop_motors();page=WHEEL_BASIC;row=0;
             }else if(split_id&&page==HOME&&select&&row-canRetry>=3&&row-canRetry<=5){
@@ -3189,7 +3209,7 @@ static int hotd4_pause_loop(int w, int h)
                  if(row==8)o->boost=SDL_clamp(o->boost+d,0,4);
                  if(row==10)draft.tyreFeel=SDL_clamp(draft.tyreFeel+d,0,4);
                  if(row==6||row==7)draft.haptic[9-row]=(draft.haptic[9-row]+11+d)%11;
-                }else if(page==DETAIL){if(row<6)draft.detail[row]=(draft.detail[row]+3+d)%3;}
+                }else if(page==DETAIL){if(row<6){int count=row==1?4:3;draft.detail[row]=(draft.detail[row]+count+d)%count;}}
                 else if(page==ADVANCED&&row<4){draft.advanced[row]=(draft.advanced[row]+4+d)%4;}
                 else if(page==COAST){
                     if(!row)coastPreset(&draft,(draft.style+4+d)%4);

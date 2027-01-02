@@ -98,6 +98,11 @@ static WTMix wtMix(WTFilter *f,int model,WTControl o,const WheelForces *in,
  }
  /* Driver-adjusted return gain never multiplies vibration or damping. */
  if(in->race){
+  /* EVO Max uses a verified X axis and a fixed 5% ceiling. Give the
+     return component more of this budget at small wheel angles, before
+     mixing and limiting. Leave menu pulses and the road carrier alone. */
+  if(model==WT_EVO_MAX&&active&&cap<=.05001f)
+    centre=centre*2.f/(1.f+fabsf(centre));
   centre=wtClamp(centre*wtReturnPercent(o)*.01f);
   if(in->tyre)centre=wtClamp(centre*(1.f+in->tyre));
  }

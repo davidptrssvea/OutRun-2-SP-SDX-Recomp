@@ -1239,6 +1239,26 @@ static void wtRestart(const char *scenario){
  assert(!wtOffer(0,0));
  printf("PASS WT16 R12 across processes / %s / active %d%% / remembered 70%%\n",scenario,wtRaceCap(w));
 }
+static void rc9WheelTests(void){
+ reset(WT_EVO_MAX,5,1);
+ wtShowArc=1;wtShowPreset=0;wtShowDriver=1;page=WHEEL_BASIC;draft=defaults;
+ row=0;while(row<wtActions(NULL)&&wtAction(row)!=FF_ARC)row++;
+ assert(wtAction(row)==FF_ARC);draft.output.rotation=0;
+ wtTuneControl(0,1,0);wtTuneControl(0,1,0);assert(wtDegrees(WT_EVO_MAX,draft.output)==270);
+ wtShowArc=0;
+ WheelForces in={.race=1,.assist=1,.spring=.6f,.saturation=.9f,.pace=1};
+ WTControl o={.method=WT_DIRECT,.rotation=2};
+ for(int d=-100;d<=100;d++){
+   WTFilter f={0};float pos=d*.01f;
+   WTMix r=wtMix(&f,WT_EVO_MAX,o,&in,pos,10,10,0,.05f,1);
+   assert(fabsf(r.torque)<=.050001f&&(!d?!r.torque:r.torque*d<0));
+   assert(!wtMix(&f,WT_EVO_MAX,o,&in,pos,20,20,0,0,1).torque);
+ }
+ WheelFrame s={.r3Load=1,.race=1,.source=FEEL_PHYSICS,.car={.speed=145,.slide=25}};
+ s.trim[0]=-10;assert(wtBend(&s)==1.f);s.car.slide=0;assert(!wtBend(&s));
+ s.trim[1]=-10;s.car.slide=30;assert(!wtBend(&s));
+ puts("PASS EVO rotation, zero and 5 percent ceiling, R3 drift through centre");
+}
 static void rc8WheelTests(void){
  assert(wtDIPairModel(0x3670,0x501)&&!wtDIPairModel(0x3670,0x502));
  assert(wtIdentify(0x3670,0x501,NULL)==WT_EVO_MAX&&!wtOutputModel(0x3670,0x501,NULL));
@@ -1363,7 +1383,7 @@ static void wt20Tests(void){
   memset(&feel,0,sizeof feel);feel.gear=2;
   s.r3Load=0;WheelForces base=raceForces(&s,1000,.005f,NULL);base.race=1;
   s.r3Load=1;WheelForces firm=raceForces(&s,1005,.005f,NULL);firm.race=1;
-  assert(fabsf(firm.spring-1.215f*base.spring)<.00001f&&firm.sine==base.sine&&firm.constant==base.constant);
+  assert(fabsf(firm.spring-1.10f*base.spring)<.00001f&&firm.sine==base.sine&&firm.constant==base.constant);
   WTControl o={.method=WT_ENHANCED,.rotation=270};WTFilter filter={0};
   WTMix before=wtMix(&filter,WT_R3,o,&base,s.steering,1000,1000,0,.5f,0);
   WTMix after=wtMix(&filter,WT_R3,o,&firm,s.steering,1005,1005,0,.5f,0);
@@ -1471,7 +1491,7 @@ int main(int argc,char **argv){
     wt16Tests();tyreTests();boostTests();directDriveTests();softwareTests();centringTests();kerbTests();comparisonTests();
     outputTests();
     playback();
-    wt20Tests();wt21Tests();rc8WheelTests();
+    wt20Tests();wt21Tests();rc8WheelTests();rc9WheelTests();
     int models[]={300,29,920,923,WT_R12,WT_RS50,WT_R3,WT_TSPC},gains[]={0,5,10,20};
     int terrain[]={0,GROUND_ROUGH,GROUND_KERB,GROUND_EDGE};
     assert(wtIdentify(0x044f,0xb66e,NULL)==300);

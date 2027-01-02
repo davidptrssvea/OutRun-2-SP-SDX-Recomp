@@ -17,6 +17,9 @@ static void sceneUpdate(void){
 float or2_traffic_lod(float z){
  if(z>=0||!or2_detail[1])return z;
  trafficBoost++;
+ /* Max selects the nearest available traffic mesh. SDX does not
+    include a universal LOD 0 for every model. Keep visibility separate. */
+ if(or2_detail[1]==3)return 0.f;
  return z*(or2_detail[1]==1?.66666667f:.5f);
 }
 int or2_visible_level(int level,int limit){
@@ -27,7 +30,7 @@ int or2_visible_level(int level,int limit){
  return 0;
 }
 int or2_model_level(int level){
- if(level>0&&or2_detail[1]){nodeBoost++;return level-or2_detail[1];}
+ if(level>0&&or2_detail[1]){nodeBoost++;return or2_detail[1]==3?0:level-or2_detail[1];}
  return level;
 }
 float or2_clip_near(float nearZ,float farZ){

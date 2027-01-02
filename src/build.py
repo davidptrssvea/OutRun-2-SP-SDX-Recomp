@@ -65,6 +65,20 @@ for name,(expected,edits) in json.loads((src/'adapt.json').read_text()).items():
     for start,end,parts in reversed(edits):
         old = ''.join(rows[start:end])
         rows[start:end] = [''.join(piece if isinstance(piece,str) else old[slice(*piece)] for piece in parts)]
+    if name=='recomp_funcs_0004.c':
+        # The two RANDOM tiles share the final offline selection call.
+        # Leave the guest RNG call intact to preserve its state for races.
+        hits=[i for i,line in enumerate(rows) if '/* 080C2543: mov dword ptr [esp], edx */' in line]
+        if len(hits)!=1 or 'wr32((R_esp), R_edx)' not in rows[hits[0]]:
+            raise ValueError('SDX music selection mismatch')
+        rows[hits[0]]='    {extern unsigned or2_pick_song(unsigned,unsigned); R_edx=or2_pick_song(rd8(R_ebx+32u),R_edx);}\n'+rows[hits[0]]
+        # Only the direction test inside Sel_Car_Check_IO, after
+        # either shift edge was accepted. Driving and sound balance
+        # still see the arcade up/down assignments.
+        hits=[i for i,line in enumerate(rows) if '/* 080C68A7: mov dword ptr [esp], 0x8000000 */' in line]
+        if len(hits)!=1 or 'wr32((R_esp), 0x8000000u)' not in rows[hits[0]]:
+            raise ValueError('SDX paint direction mismatch')
+        rows[hits[0]]=rows[hits[0]].replace('0x8000000u','0x4000000u')
     if name=='recomp_funcs_0006.c':
         # After tyre marks, immediately before nlParticleDraw on this revision.
         marker = '    PUSHL(0x080F8B2Fu);'

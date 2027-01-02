@@ -2029,7 +2029,7 @@
     15704,
     15705,
     [
-     "\n    {float ratio=rdss(R_ebp+16u);\n     if(ratio>1.6665f && ratio<1.6668f){\n       extern int or2_w,or2_h;ratio=(float)or2_w/or2_h;\n       if(getenv(\"OR2_PROBE\")){static int reported=-1;extern unsigned g_frame;int k=g_frame/300;\n          if(k!=reported){reported=k;fprintf(stderr,\"[or2-camera] frame %u aspect %.7f\\n\",g_frame,ratio);}}\n     }\n ",
+     "\n    {float ratio=rdss(R_ebp+16u);\n     if(ratio>1.6665f && ratio<1.6668f){\n       extern int or2_w,or2_h;ratio=(or2_w*9>or2_h*16 && rd32(GVA(0x08303cf4))==10)?16.f/9.f:(float)or2_w/or2_h;\n       if(getenv(\"OR2_PROBE\")){static int reported=-1;extern unsigned g_frame;int k=g_frame/300;\n          if(k!=reported){reported=k;fprintf(stderr,\"[or2-camera] frame %u aspect %.7f\\n\",g_frame,ratio);}}\n     }\n ",
      [
       0,
       17

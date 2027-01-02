@@ -50,7 +50,7 @@ typedef struct {
  int restoreChecked;
  int highAccepted,highProfile,highModel;
  unsigned highBinding; /* Cleared on close. Never serialized. */
- float axisPeak,wavePeak,tracePeak,lastAngle;
+ float axisPeak,wavePeak,tracePeak,lastAngle,returnPeak;
  Uint32 testTick;
  float testPower;
  int testSpring;
@@ -487,14 +487,19 @@ static void wtMixSend(int slot,const WheelForces *f,int setting,float pos,Uint32
     wheelSet(w,W_SINE,&e,e.periodic.magnitude!=0);
    }
   }
-  if(f->race)wtPlot(w,now,r.axis,r.centering,r.road,r.limited);
+  if(f->race){
+   wtPlot(w,now,r.axis,r.centering,r.road,r.limited);
+   if(fabsf(r.centering)>fabsf(w->returnPeak))w->returnPeak=r.centering;
+  }
   wtRecord(w,r.torque,r.wave,wtAngle(w->model,w->control,pos),0);
   if(now-w->reportAt>=5000){
    fprintf(stderr,"[wheel] %s peak request %+.3f%% wave %.3f%% at %+.1f deg / driver %d / cap %d%%\n",
     native?"DirectInput":"Enhanced",w->axisPeak*100,w->wavePeak*100,w->lastAngle,w->driver,ceiling);
    if(native)fprintf(stderr,"[wheel] DirectInput finite starts %u / live updates %u / dynamic %d\n",
      w->native.starts,w->native.updates,w->native.continuous);
-   w->reportAt=now;
+   if(w->model==WT_EVO_MAX)fprintf(stderr,"[wheel] EVO Max / rotation %d / peak return %+.3f%% command / limit %d%%\n",
+     wtDegrees(w->model,w->control),100*w->returnPeak,ceiling);
+   w->returnPeak=0;w->reportAt=now;
   }
  }
  SDL_UnlockJoysticks();
@@ -846,6 +851,10 @@ static float wtBaseBend(const WheelFrame *s){
  float bend=wtTrim(s,1),centre=wtTrim(s,0);
  /* R3: hand the parking spring to the corner control as speed builds.
     A low corner setting must not leave a second detent near straight. */
+ /* Keep the drift target in control through straight ahead. A zero
+    parking spring otherwise cuts out when the driver countersteers. */
+ if(s->r3Load&&s->race&&!s->car.crash&&!s->car.wall)
+  load=fmaxf(load,wtEase(4,20,fabsf(s->car.slide))*wtEase(10,80,s->car.speed));
  if(s->r3Load&&centre>bend)centre-=(centre-bend)*wtEase(10,80,s->car.speed);
  /* Extra corner weight is opt-in. Blend in earlier on shallow bends
     without raising road, impact, neutral or low-speed settings. */
@@ -865,7 +874,7 @@ static float wtBend(const WheelFrame *s){
     ((s->car.left|s->car.right)&(GROUND_OUT|GROUND_KERB)))return base;
  float grip=1.f-wtEase(3,10,fabsf(s->car.slide));
  float load=wtEase(.015f,.105f,fabsf(s->steering))*wtEase(40,100,s->car.speed);
- return base*(1.f+.215f*load*grip*unit(wtTrim(s,1)));
+ return base*(1.f+.10f*load*grip*unit(wtTrim(s,1)));
 }
 /* A strong spring can use the whole output limit and hide or cancel a hit.
    Ease it off for a moment so the knock keeps its share of the limit.
@@ -997,7 +1006,7 @@ static WheelForces raceForces(const WheelFrame *s,Uint32 now,float dt,const Boar
  /* CSL DD: unload at breakaway, then smoothly recover the existing
     Tyre Off response in a sustained slide. Fade before both release
     multipliers and wtMix. Never bypass centre trim or the output cap. */
- if(s->cslDrift&&f.tyre<0)f.tyre*=1.f-wtEase(12.f,32.f,fabsf(feel.slide));
+ if((s->cslDrift||s->r3Load)&&f.tyre<0)f.tyre*=1.f-wtEase(12.f,32.f,fabsf(feel.slide));
  /* Keep the established tyre unloading, but retain nearly half the
     countersteer target at maximum release (previously one fifth).
     The transition no longer depends on crossing the steering dead zone. */

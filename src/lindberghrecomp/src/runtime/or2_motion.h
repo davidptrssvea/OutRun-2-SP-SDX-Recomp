@@ -52,9 +52,25 @@ static void flowStamp(int full,Uint64 stamp){
 static void finishFull(void){
  if(!flip.pending)return;
  /* Present can synchronously message the window owner. */
- while(MsgWaitForMultipleObjects(1,&flip.done,FALSE,INFINITE,QS_SENDMESSAGE)==WAIT_OBJECT_0+1){
-  MSG msg;PeekMessageW(&msg,NULL,0,0,PM_NOREMOVE);
+ /* Keep the swap chain owned by the worker until it signals. Log
+    long presents even in ordinary installs so a hang can be located. */
+ DWORD started=GetTickCount();int reported=0;
+ for(;;){
+  DWORD status=MsgWaitForMultipleObjects(1,&flip.done,FALSE,2000,QS_SENDMESSAGE);
+  if(status==WAIT_OBJECT_0)break;
+  if(status==WAIT_OBJECT_0+1){MSG msg;PeekMessageW(&msg,NULL,0,0,PM_NOREMOVE);}
+  if(status==WAIT_FAILED){
+   fprintf(stderr,"[present] wait failed %lu\n",(unsigned long)GetLastError());
+   if(WaitForSingleObject(flip.done,INFINITE)!=WAIT_OBJECT_0)abort();
+   break;
+  }
+  if(!reported&&GetTickCount()-started>=2000){
+   fprintf(stderr,"[present] waiting over 2 s at tick %u / %dx%d / paired %d / interval %d\n",
+           g_frame,or2_w,or2_h,flip.paired,flip.interval);
+   fflush(stderr);reported=1;
+  }
  }
+ if(reported)fprintf(stderr,"[present] returned after %lu ms\n",(unsigned long)(GetTickCount()-started));
  flip.pending=0;
  if(FAILED(flip.result)){hdrFree();flowReset();return;}
  if(flip.paired){

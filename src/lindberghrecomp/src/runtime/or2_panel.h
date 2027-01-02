@@ -91,12 +91,12 @@ static void wtSpikeSetup(ORSettings *d){
  d->output=(WTControl){.method=WT_ENHANCED,.rotation=1,.centre=2,.boost=4,.curve=3,.damping=3,.stop=2};
 }
 /* Keep the action list stable during a visit, including a device loss. */
-enum {FF_MODE,FF_STRENGTH,FF_CENTRE,FF_CORNER,FF_ROAD,FF_TYRES,FF_IMPACT,FF_DRIVER,FF_SPIKE,FF_RESET,FF_APPLY,FF_COUNT};
-static int wtShowPreset,wtShowDriver;
+enum {FF_MODE,FF_STRENGTH,FF_CENTRE,FF_CORNER,FF_ROAD,FF_TYRES,FF_IMPACT,FF_DRIVER,FF_ARC,FF_SPIKE,FF_RESET,FF_APPLY,FF_COUNT};
+static int wtShowPreset,wtShowDriver,wtShowArc;
 static int wtActions(int *items){
  int n=0;
  for(int k=0;k<FF_COUNT;k++){
-  if((k==FF_TYRES&&draft.wheel==FEEL_ORIGINAL)||(k==FF_DRIVER&&!wtShowDriver)||(k==FF_SPIKE&&!wtShowPreset))continue;
+  if((k==FF_TYRES&&draft.wheel==FEEL_ORIGINAL)||(k==FF_DRIVER&&!wtShowDriver)||(k==FF_ARC&&!wtShowArc)||(k==FF_SPIKE&&!wtShowPreset))continue;
   if(items)items[n]=k;
   n++;
  }
@@ -203,6 +203,8 @@ static void wtTuneControl(int back,int select,int delta){
    wtSpikeDraft=0;
   }else if(action>=FF_CENTRE&&action<=FF_ROAD){
    int *v=&draft.trim[action-FF_CENTRE];*v=SDL_clamp(*v+d,-10,10);
+  }else if(action==FF_ARC){
+   o->rotation=wtNextArc(o->rotation,d);
   }else if(action==FF_IMPACT){
    draft.haptic[2]=SDL_clamp(draft.haptic[2]+d,0,10);
   }else if(action==FF_TYRES){
@@ -331,7 +333,7 @@ static const wchar_t *wtMethodName(int i){
 static const wchar_t *or_label(int i,wchar_t *v){
  if(page==HOME&&wtActive&&i==canRetry+(split_id?3:4))return L"Force feedback";
  if(page==WHEEL_BASIC){
-  static const wchar_t *names[]={L"Mode",L"Race strength",L"Centring",L"Corner resistance",L"Road effects",L"Tyre feel",L"Collision force",L"Driver change",L"Spike  /  MOZA R12",L"Reset mix",L"Apply settings"};
+  static const wchar_t *names[]={L"Mode",L"Race strength",L"Centring",L"Corner resistance",L"Road effects",L"Tyre feel",L"Collision force",L"Driver change",L"Wheel rotation",L"Spike  /  MOZA R12",L"Reset mix",L"Apply settings"};
   static const wchar_t *levels[]={L"Off",L"Light",L"Medium",L"Strong",L"Max"};
   int k=wtAction(i);
   if(k==FF_MODE)wcscpy(v,draft.wheel==FEEL_ORIGINAL?L"Original":L"Enhanced");
@@ -343,6 +345,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
   }else if(k>=FF_CENTRE&&k<=FF_ROAD)swprintf(v,64,L"%d%%",100+10*draft.trim[k-FF_CENTRE]);
   else if(k==FF_IMPACT)swprintf(v,64,L"%d%%",10*draft.haptic[2]);
   else if(k==FF_TYRES)wcscpy(v,levels[draft.tyreFeel]);
+  else if(k==FF_ARC)swprintf(v,64,draft.output.rotation?L"%d\u00b0":L"Auto %d\u00b0",wtDegrees(WT_EVO_MAX,draft.output));
   else if(k==FF_DRIVER)wcscpy(v,draft.shared?L"One wheel":L"Automatic");
   else if(k==FF_SPIKE&&wtSpikeDraft)return L"Spike  /  R12 preset loaded";
   return names[k];
@@ -438,7 +441,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
  }
  if(page==DETAIL){
   const wchar_t *keys[]={L"Extended draw distance",L"High quality LOD",L"Depth precision",L"Transparency AA",L"Enhanced particles",L"Edge motion blur",L"Restore defaults",L"Apply settings"};
-  const wchar_t *values[][3]={{L"Original",L"Extended",L"Far"},{L"Original",L"High",L"Ultra"},{L"Original",L"2x",L"4x"},{L"Off",L"Light",L"Strong"},{L"Original",L"Enhanced",L"High"},{L"Off",L"Light",L"Strong"}};
+  const wchar_t *values[][4]={{L"Original",L"Extended",L"Far"},{L"Original",L"High",L"Ultra",L"Max"},{L"Original",L"2x",L"4x"},{L"Off",L"Light",L"Strong"},{L"Original",L"Enhanced",L"High"},{L"Off",L"Light",L"Strong"}};
   if(i<6)wcscpy(v,values[i][draft.detail[i]]);
   return keys[i];
  }
@@ -517,7 +520,7 @@ static const wchar_t *or_label(int i,wchar_t *v){
    if(i==0)wcscpy(v,draft.stick?L"Right stick":L"Left stick");
    if(i==1)swprintf(v,64,L"%d%%",draft.dead);
    if(i>=2&&i<PAD_COUNT+2){
-     int b=draft.pad[i-2];if(b>=32)wcscpy(v,b==32?L"RT":L"LT");
+     int b=draft.pad[i-2];if(b>=32)wcscpy(v,b==32?L"RT":b==33?L"LT":b==OR_RS_UP?L"RS Up":L"RS Down");
      else if(b==SDL_CONTROLLER_BUTTON_LEFTSHOULDER)wcscpy(v,L"LB");
      else if(b==SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)wcscpy(v,L"RB");
      else {const char *name=SDL_GameControllerGetStringForButton(b);MultiByteToWideChar(CP_UTF8,0,name?name:"?",-1,v,64);CharUpperBuffW(v,wcslen(v));}
@@ -607,6 +610,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
   }
   if(k==FF_IMPACT)help=L"Impact feedback on wheel and pad. Audio is separate.";
   if(k==FF_TYRES)help=L"Stronger feedback as the tyres approach the limit.";
+  if(k==FF_ARC)help=L"Match SimPro rotation. The base settings do not change.";
   if(k==FF_DRIVER)help=L"Share one wheel or switch devices between drivers.";
   if(k==FF_SPIKE)help=wtSpikeDraft?L"Apply to save. Confirm 70% separately or stay low.":L"Use 180 degrees in Pit House. Enter loads the mix.";
   if(k==FF_RESET)help=L"Restore steering, road and impact defaults.";
@@ -828,7 +832,7 @@ static void or_draw(HDC dc,HFONT title,HFONT item,HFONT hint){
  if(page==RECORDS)msg=L"Enter / A   Back                     Esc / B   Back";
  if(page==RADIO)msg=L"Left / right   Browse tracks        Enter / A   Select        Esc / B   Back";
  if(page==KEYS||page==PAD)msg=L"Select to rebind. Existing inputs swap. Esc / B cancels changes.";
- if(orListen)msg=page==KEYS?L"Press a key. Esc cancels. Function keys are reserved.":L"Press a button or pedal trigger. Esc cancels. B is reserved for Back.";
+ if(orListen)msg=page==KEYS?L"Press a key. Esc cancels. Function keys are reserved.":(row==8||row==9)?L"Button, trigger or right stick up/down. Esc cancels.":L"Press a button or trigger. Esc cancels.";
  if(saveError)msg=saveError==4?L"Photo Mode is available during a race.":saveError==3?L"Music playback is available during a race.":saveError==1?L"Could not save OutRun.ini. Check write access.":L"Input unavailable. Choose another input or cancel.";
  if(saveError&&page==INPUT_CAL&&labWheel)msg=L"Could not save this wheel profile. Check the device and profile.";
  pause_text(dc,hint,34,H-42,msg,saveError?RGB(255,128,95):ice);

@@ -2,14 +2,20 @@
 
 An unofficial Windows x64 port for the SDX 1.003 revision. This kit ships no game executable, generated game code, graphics, audio, saves or other original game files. You supply an extracted copy of the supported game. The installer reads that copy, validates 2,063 files and creates a separate local installation.
 
-## RC8 · Windows x64
+## RC9 · Windows x64
 
-Download **SDX-Portable-win64-0.8.0-rc8.zip** to play. See [First drive](#first-drive) for setup.
+Download **SDX-Portable-win64-0.8.0-rc9.zip** to play. See [First drive](#first-drive) for setup.
 
+* **Wide displays** add 5120 x 2160 and an experimental 7680 x 1440 preset in Single Player. For three monitors, choose Windowed and use your window manager to span one client area across the displays. This is a single wide camera. Selection menus stay centred at 16:9.
+* **Controls** let you bind B/Circle and right-stick up/down for shifting. Esc cancels capture. With the default bindings, A also confirms selections alongside RT. Paint cycling reverses only inside the car colour selector.
+* **Random** draws from the seven songs in the selected bank and your WAV/FLAC files in Local/Custom Radio. A custom selection starts as the race begins.
+* **Scene detail** adds Max for traffic and supported scenery models. It uses the best available gameplay detail on these paths. It does not import cutscene models.
+* **Wheel feedback** adds an EVO Max rotation setting to match SimPro, plus a separate return-force diagnostic. The 5% game cap remains in place. Enhanced mode on R3 eases the handover from cornering to sustained countersteer.
+* **Setup** installs runtime files individually and rolls back replacements if an upgrade fails.
 * **120 Hz 3D** draws an extra 3D view between arcade ticks in Single Player and both Split Screen layouts. Physics and input stay at 60 Hz. Select 120 Hz 3D and TAA or SMAA on a compatible display. Active DLAA stays at 60 Hz. [How it works](NATIVE120.md)
 * **Tyre smoke** fades at road intersections. Opaque lighting and shadows run before the smoke blends into the scene.
 * **Verify** can restore shader line endings in the installation copy when the result matches the original checksum exactly.
-* **Wheel Test 21** adds TS-PC Racer support and changes for Simucube Link, MOZA R3 and T300RS. RC8 reports include both Wheel Test 21 and 0.8.0-rc8.
+* **Wheel Test 21** adds TS-PC Racer support and changes for Simucube Link, MOZA R3 and T300RS. RC9 reports include both Wheel Test 21 and 0.8.0-rc9.
 * **SIMAGIC Alpha EVO Max** has an experimental profile for USB 3670:0501 with 7 axes and 216 buttons reported. Run Scan-Inputs.cmd first. Verify steering on axis 0, select the base in W and bind separate pedals manually. The Lab is limited to 2% and the game to 5% after explicit activation. Only a verified DirectInput X actuator can receive commands. Physical feedback still needs confirmation.
 * **Fanatec CSL DD** in Enhanced mode retains the initial loss of grip with Tyre feel enabled and restores the Off setting's counter-steer pull during a sustained drift. Slow, intermittent contact along one wall is grouped across short gaps. Original keeps the board's impact strength.
 
@@ -23,7 +29,7 @@ Download **SDX-Portable-win64-0.8.0-rc8.zip** to play. See [First drive](#first-
 
 ### Updating the portable kit
 
-**Coming from RC6?** Close the game and back up your installation. Copy the contents of the extracted SDX-RC8 folder beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose **Upgrade**. This first upgrade is manual because RC6 has no built-in updater.
+**Coming from RC6?** Close the game and back up your installation. Copy the contents of the extracted SDX-RC9 folder beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose **Upgrade**. This first upgrade is manual because RC6 has no built-in updater.
 
 **From RC7 onward**, open **F3 / Updates** in the start menu or **Check for updates** in setup. The launcher checks GitHub for standard releases and RCs once a day. Wheel tests and other experimental tags are skipped. The check sends no game files, local paths or profiles. You can turn it off. A kit with an Offline folder skips automatic checks.
 
@@ -115,8 +121,8 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 ### One installation, one corner test
 
-1. Download **SDX-Portable-win64-0.8.0-rc8.zip**. Skip the other files for driving. Keep a backup before upgrading.
-2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-RC8 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-RC8 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
+1. Download **SDX-Portable-win64-0.8.0-rc9.zip**. Skip the other files for driving. Keep a backup before upgrading.
+2. **Fresh install (simplest)** — extract to a new folder. Open **SDX-RC9 → Setup.cmd**, select your own extracted SDX 1.003 files and choose **Build & install**. **Upgrading instead?** Close the game and back up your wheel installation. Copy the contents of SDX-RC9 beside your existing Start.exe. Keep Local. Run Setup.cmd, leave the game folder blank and choose Upgrade. Choose only one installation route.
 3. Secure the wheel, use low driver torque and keep the hardware stop within reach. Run **Start.exe**, press **W** and check steering and both pedals with game forces off. Follow calibration with Enter. On the preview screen use **F** to enable game FFB at **5%**, then **Enter** to save. On Fanatec CSL DD check the steering bar, switch with **Tab** if needed, and save once even with an existing profile.
 4. Start Single Player. Open **Pause → Force feedback** and choose **Enhanced**. Leave the mix at 100% and choose **Apply settings**.
 5. Drive a familiar bend, then try **Tyre feel → Medium** at the same speed. Stop if the wheel pulls the wrong way.
@@ -162,11 +168,11 @@ The game remembers your last racing limit for each wheel and launcher slot (1, 2
 
 Choose **Racing → OutRun 2 → Start** to open the game menu, even while holding Shift. For setup, choose **Game Settings → Open game settings**. If the local installation needs attention, Start explains how to open settings. Outside the arcade, holding Shift while opening **Start.exe** still opens setup.
 
-**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC8/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
+**New installation** · See [First drive](#first-drive) below. After installation, select **SDX-RC9/Start.exe** in Sveakungen Arcade if it hasn’t been detected.
 
 ## Standalone FFB Lab
 
-**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc8.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
+**Testing a wheel without installing the game?** Extract **SDX-FFB-Lab-win64-0.8.0-rc9.zip** and run **FFB-Lab.exe**. The same tool is included in the portable game kit. See [FFB-LAB.txt](FFB-LAB.txt) for the controls. Start with low driver strength. F2 then B selects the lower custom pulse. Close the game first.
 
 ### First checks
 
@@ -213,7 +219,7 @@ The second binding, **Enter / A (View in race)**, confirms menu selections. Unas
 
 This experimental build includes the RC5 Fix 3 input monitor, calibration and offline setup. It adds a way to feel corner entry and the transition to a slide through the steering spring. It estimates grip from steering, speed and the car's slide angle. The arcade game does not supply individual tyre loads here.
 
-1. Extract **SDX-Portable-win64-0.8.0-rc8.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
+1. Extract **SDX-Portable-win64-0.8.0-rc9.zip** to a new folder. Keep your previous build for comparison. Run **Start.exe** with your own SDX 1.003 files. Press **W** in the launcher to set up the wheel.
 2. Under **Pause → Force feedback** choose **Enhanced**, adjust **Tyre feel**, then choose **Apply settings**.
 3. Drive the same bend with **Off** and **Medium** at similar speed. Keep the car, force limit, boost, centring strength and method the same. Compare how the wheel loads up when turning in, how the resistance changes as the car slides and how it settles when you straighten out.
 
@@ -275,7 +281,7 @@ This is an experimental profile. Virtual SDL tests cover steering, pedal calibra
 
 If the setup fails, include the device names and USB IDs from the wheel check and the relevant `[wheel]` lines. Developers with MinGW-w64 and SDL2 can run `python src/check_moza.py` with the physical RS50, R12 and CRP disconnected.
 
-Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 21 and 0.8.0-rc8. Keep private paths, full logs, game files and `Local` off GitHub.
+Report your wheel, driver version, steering range, selected method, limit, spring direction and whether the two tests and road edge were perceptible. Copy only the `[wheel]` lines from `Local/runtime.log` before the next launch. Check that the first line identifies Wheel Test 21 and 0.8.0-rc9. Keep private paths, full logs, game files and `Local` off GitHub.
 
 Hardware comparisons are pending. With MinGW-w64 and SDL2 headers on Windows, run `python src/check_wheel.py` for the mock SDL and DirectInput tests. They exercise limits, direction, driver faults, focus loss and expiry without game files or a physical wheel.
 
@@ -291,7 +297,7 @@ This build includes the graphics and wheel changes below. The optional NVIDIA br
 
 Choose **Single Player → Pause → Graphics → Anti-aliasing → NVIDIA DLAA → Apply settings**. Use **3840 × 2160** for native 4K. The first activation can take several seconds. The race runs at the selected resolution with no upscaling. The HUD, CRT filter and any 120 Hz presentation step come later. Select **SMAA Ultra** to return to spatial AA.
 
-This experimental path needs an RTX GPU, the NVIDIA OpenGL driver with WGL/D3D11 sharing and the optional local NGX bridge. Split screen and an unavailable bridge use SMAA Ultra. The regular game build needs no NVIDIA SDK. The bridge and NVIDIA files are excluded from the source and portable kits.
+The optional bridge is loaded from **Local/DLAA/sdx_ngx.dll**. Placing a DLSS DLL next to Start.exe does not enable DLAA. This experimental path needs an RTX GPU, the NVIDIA OpenGL driver with WGL/D3D11 sharing and the optional local NGX bridge. Split screen and an unavailable bridge use SMAA Ultra. The regular game build needs no NVIDIA SDK. The bridge and NVIDIA files are excluded from the source and portable kits.
 
 Camera reprojection uses scene depth. Visible opaque car and traffic parts also use the last matched model pose. A camera cut or missing frame clears history. Unmatched LOD transitions, particles and transparent surfaces can still show temporal artifacts.
 

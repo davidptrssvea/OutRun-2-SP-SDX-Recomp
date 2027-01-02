@@ -1,5 +1,6 @@
 /* OutRun settings. UI works on draft, commit on Apply. */
 enum { OR_TEST=9, OR_SERVICE, OR_KEYS };
+enum { OR_RS_UP=34, OR_RS_DOWN };
 enum { PAD_PREV=8, PAD_NEXT, PAD_COUNT };
 /* Output is independent of the physics / arcade source. The all-zero
    encoding keeps old profiles on the Wheel Test 07 signal path. */
@@ -115,8 +116,8 @@ typedef struct {
  int hudWide,hudFade,hideClock,rawVoice;
 } ORSettings;
 enum {HOME,VIDEO,KEYS,PAD,QUIT_GAME,RELOAD,FEEDBACK,TUBE,RADIO,ARCADE,MIXER,RECORDS,COAST,ADVANCED,PERFORMANCE,DETAIL,RESCUE,LENS,TIME_TRIAL,WHEEL_LAB,WHEEL_COMPARE,INPUT_TEST,INPUT_CAL,WHEEL_TUNE,WHEEL_GUIDE,WHEEL_GRAPH,WHEEL_RISK,WHEEL_BASIC};
-static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120};
-static const int heights[]={720,900,1080,1440,1800,2160,1080,1440,1600,1080,1440};
+static const int widths[]={1280,1600,1920,2560,3200,3840,2560,3440,3840,3840,5120,5120,7680};
+static const int heights[]={720,900,1080,1440,1800,2160,1080,1440,1600,1080,1440,2160,1440};
 enum {RES_COUNT=sizeof widths/sizeof *widths};
 int or2_cube=512;
 static int activeReflection;
@@ -149,7 +150,7 @@ static const wchar_t *aaName(const ORSettings *o){
  return raceAA(o)==4&&(split_id||dlStatus()<0)?L"DLAA (off)":names[raceAA(o)];
 }
 static const wchar_t *aaHint(void){
- if(raceAA(&draft)==4)return split_id?L"Single player only  /  SMAA Ultra in split":dlStatus()<0?L"DLAA unavailable  /  Using SMAA Ultra":L"GeForce RTX  /  Native resolution";
+ if(raceAA(&draft)==4)return split_id?L"Single player only  /  SMAA Ultra in split":dlStatus()<0?L"DLAA off  /  Check Local\\DLAA bridge  /  SMAA Ultra":L"GeForce RTX  /  Native resolution";
  return raceAA(&draft)==3?L"Color edges   /   No frame history":L"Race AA   /   Applied on resume";
 }
 static void selectAA(int mode){
@@ -201,7 +202,7 @@ static int valid_settings(const ORSettings *o){
    for(int j=0;j<i;j++)if(o->keys[j]==o->keys[i])return 0;
  }
  for(int i=0;i<PAD_COUNT;i++){
-   if((unsigned)o->pad[i]>=SDL_CONTROLLER_BUTTON_MAX && !(i!=4 && (o->pad[i]==32||o->pad[i]==33)))return 0;
+   if((unsigned)o->pad[i]>=SDL_CONTROLLER_BUTTON_MAX && !((i==6||i==7)&&(o->pad[i]==OR_RS_UP||o->pad[i]==OR_RS_DOWN)) && !(i!=4 && (o->pad[i]==32||o->pad[i]==33)))return 0;
    for(int j=0;j<i;j++)if(o->pad[j]==o->pad[i])return 0;
  }
  return 1;
@@ -354,7 +355,7 @@ void or2_load(void){
      if((unsigned)t.lens[0]<=10&&(unsigned)t.lens[1]<=10&&(unsigned)t.lens[2]<=10)o=t;continue;
     }
     if(sscanf(line,"scene_detail=%d %d %d %d %d",d,d+1,d+2,d+3,d+4)==5){
-     int valid=1;for(int j=0;j<5;j++)if((unsigned)d[j]>2)valid=0;
+     int valid=1;for(int j=0;j<5;j++)if((unsigned)d[j]>(j==1?3u:2u))valid=0;
      if(valid)o=t;continue;
     }
     int *a=t.advanced;
@@ -468,6 +469,10 @@ static int pedal(SDL_GameController *p,int i){
     calibrated axes and paddle assignments independent of gamepad remaps. */
  int wheel=wtPad(p),v=wheel?defaults.pad[i]:current.pad[i];
  if(v>=32&&wheel)return wtTrigger(p,v!=32);
+ if(v==OR_RS_UP||v==OR_RS_DOWN){
+   int y=SDL_GameControllerGetAxis(p,SDL_CONTROLLER_AXIS_RIGHTY);
+   return (v==OR_RS_UP?-y:y)>16000?32767:0;
+ }
  if(v>=32)return SDL_GameControllerGetAxis(p,v==32?SDL_CONTROLLER_AXIS_TRIGGERRIGHT:SDL_CONTROLLER_AXIS_TRIGGERLEFT);
  return wtLogicalButton(p,v)?32767:0;
 }
